@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { login, register, requestPasswordReset, resetPassword } from '../services/auth.js';
+import { login, register } from '../services/auth.js';
+// Password reset is disabled for now:
+// import { requestPasswordReset, resetPassword } from '../services/auth.js';
 import { NotConnectedError } from '../services/api.js';
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -11,6 +13,7 @@ function errorMessage(caught, unavailable) {
   return caught.message || 'Something went wrong. Please try again.';
 }
 
+/* Password reset (disabled for now; see server/index.js)
 // Two steps: email a 6-digit code, then enter the code with a new password.
 function ForgotPassword({ initialEmail, onDone, onBack }) {
   const [step, setStep] = useState('request'); // 'request' | 'verify'
@@ -155,6 +158,8 @@ function ForgotPassword({ initialEmail, onDone, onBack }) {
 }
 
 // First screen: work online (account + cloud saves in MongoDB) or offline (local saves only).
+*/
+
 export default function LoginPage({ onContinue }) {
   const [choice, setChoice] = useState(null); // null | 'online'
   const [mode, setMode] = useState('sign-in'); // 'sign-in' | 'create' | 'forgot'
@@ -230,9 +235,10 @@ export default function LoginPage({ onContinue }) {
           </>
         )}
 
+        {/* Password reset is disabled for now:
         {choice === 'online' && mode === 'forgot' && (
           <ForgotPassword initialEmail={email} onDone={onContinue} onBack={() => switchMode('sign-in')} />
-        )}
+        )} */}
 
         {choice === 'online' && mode !== 'forgot' && (
           <form className="login-form" onSubmit={submit} noValidate>
@@ -278,13 +284,13 @@ export default function LoginPage({ onContinue }) {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              {isCreate ? (
-                <span className="caption">At least {MIN_PASSWORD_LENGTH} characters.</span>
-              ) : (
+              {isCreate && <span className="caption">At least {MIN_PASSWORD_LENGTH} characters.</span>}
+              {/* Password reset is disabled for now:
+              {!isCreate && (
                 <button type="button" className="text-button login-forgot" onClick={() => switchMode('forgot')}>
                   Forgot password?
                 </button>
-              )}
+              )} */}
             </label>
             {isCreate && (
               <label className="field">

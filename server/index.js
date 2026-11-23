@@ -14,8 +14,9 @@ import {
   getUpcomingAssignments,
 } from './canvas.js';
 import { databaseConfigured, DatabaseNotConfiguredError, getDb } from './db.js';
-import { mailConfigured, MailNotConfiguredError } from './mail.js';
-import { requestPasswordReset, resetPassword } from './passwordReset.js';
+// Password reset is disabled for now (see the commented-out routes below).
+// import { mailConfigured, mailMethod, MailNotConfiguredError } from './mail.js';
+// import { requestPasswordReset, resetPassword } from './passwordReset.js';
 import {
   checkPassword,
   createSession,
@@ -50,8 +51,8 @@ function limit(windowMinutes, max, message) {
   });
 }
 const authLimit = limit(15, 20, 'Too many sign-in attempts. Try again in a few minutes.');
-const resetEmailLimit = limit(60, 5, 'Too many reset emails requested. Try again later.');
-const resetCodeLimit = limit(15, 10, 'Too many reset attempts. Try again in a few minutes.');
+// const resetEmailLimit = limit(60, 5, 'Too many reset emails requested. Try again later.');
+// const resetCodeLimit = limit(15, 10, 'Too many reset attempts. Try again in a few minutes.');
 const aiLimit = limit(10, 30, 'Too many AI requests. Wait a few minutes and try again.');
 
 // Wraps async routes so thrown errors become JSON responses instead of crashing the server.
@@ -63,8 +64,8 @@ const route = (handler) => async (req, res) => {
     if (
       error instanceof LLMNotConfiguredError ||
       error instanceof CanvasNotConfiguredError ||
-      error instanceof DatabaseNotConfiguredError ||
-      error instanceof MailNotConfiguredError
+      error instanceof DatabaseNotConfiguredError
+      // || error instanceof MailNotConfiguredError  (password reset, disabled for now)
     ) {
       res.status(503).json({ error: error.message, notConnected: true });
       return;
@@ -222,6 +223,8 @@ app.post(
   }),
 );
 
+/* PASSWORD RESET (disabled for now; uncomment here, in the imports and limits above,
+   and in src/pages/LoginPage.jsx + src/services/auth.js to turn it back on)
 // Emails a 6-digit reset code. Answers the same whether or not the account exists.
 app.post(
   '/api/auth/forgot-password',
@@ -240,6 +243,7 @@ app.post(
     res.json(await resetPassword(req.body ?? {}));
   }),
 );
+*/
 
 app.post(
   '/api/auth/logout',
@@ -349,4 +353,6 @@ app.listen(PORT, () => {
   // Connect now so a MongoDB problem shows in this terminal right away (getDb logs the error).
   if (databaseConfigured()) getDb().catch(() => {});
   else console.log('MongoDB is not configured (MONGODB_URI is empty); online accounts are off.');
+  // Password reset is disabled for now:
+  // console.log(mailConfigured() ? `Reset emails send with ${mailMethod()}` : 'Reset emails are not set up (no GMAIL_ variables).');
 });

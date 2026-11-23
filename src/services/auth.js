@@ -9,6 +9,7 @@ export function login(email, password) {
   return apiRequest('/auth/login', { method: 'POST', body: { email, password } });
 }
 
+/* Password reset (disabled for now; see server/index.js)
 export function requestPasswordReset(email) {
   return apiRequest('/auth/forgot-password', { method: 'POST', body: { email } });
 }
@@ -16,6 +17,7 @@ export function requestPasswordReset(email) {
 export function resetPassword(email, code, password) {
   return apiRequest('/auth/reset-password', { method: 'POST', body: { email, code, password } });
 }
+*/
 
 export async function logout() {
   try {
