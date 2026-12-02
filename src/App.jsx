@@ -80,7 +80,7 @@ export default function App() {
               <CanvasPage />
             </div>
             <div hidden={section.id !== 'settings'}>
-              <SettingsPage />
+              <SettingsPage active={section.id === 'settings'} />
             </div>
           </main>
         </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PageHeader from '../PageHeader.jsx';
 import { ProgressHeader, SourceCard, StudySidePanel, TipBox, topicCount } from './StudySide.jsx';
 
@@ -225,6 +225,12 @@ function FlashcardStage({ stage, cards, source, nextLabel, onDone, onBack }) {
     move(position + 1);
   };
 
+  const toggle = (
+    <button type="button" className="text-button is-primary" onClick={() => setRevealed(!revealed)}>
+      {revealed ? 'Hide answer' : 'Show answer'}
+    </button>
+  );
+
   return (
     <>
       <PageHeader title={stage.title} description={stage.description} tag={pageTag(source)} />
@@ -232,22 +238,29 @@ function FlashcardStage({ stage, cards, source, nextLabel, onDone, onBack }) {
         <section className="panel study-main" aria-live="polite">
           <ProgressHeader label={stage.label} position={[position + 1, queue.length]} />
 
+          {/* AC-12.3: the card flips to show the answer. A new card mounts unflipped (key), so
+              its answer never shows mid-turn. */}
           <div className="flashcard">
-            <div className="label study-kicker">
-              {[card.topic?.toUpperCase(), revealed && 'ANSWER REVEALED'].filter(Boolean).join(' · ') ||
-                'FLASHCARD'}
-            </div>
-            <h2 className="flashcard-front">{card.front}</h2>
-            {revealed && (
-              <>
+            <div
+              key={`${position}:${queue[position]}`}
+              className={revealed ? 'flashcard-inner is-flipped' : 'flashcard-inner'}
+            >
+              <div className="flashcard-face" aria-hidden={revealed} inert={revealed}>
+                <div className="label study-kicker">{card.topic?.toUpperCase() || 'FLASHCARD'}</div>
+                <h2 className="flashcard-front">{card.front}</h2>
+                {toggle}
+              </div>
+              <div className="flashcard-face is-back" aria-hidden={!revealed} inert={!revealed}>
+                <div className="label study-kicker">
+                  {[card.topic?.toUpperCase(), 'ANSWER REVEALED'].filter(Boolean).join(' · ')}
+                </div>
+                <p className="flashcard-front-recap">{card.front}</p>
                 <div className="label flashcard-answer-label">ANSWER</div>
                 <div className="flashcard-back">{card.back}</div>
                 {card.explanation && <p className="flashcard-explanation">{card.explanation}</p>}
-              </>
-            )}
-            <button type="button" className="text-button is-primary" onClick={() => setRevealed(!revealed)}>
-              {revealed ? 'Hide answer' : 'Show answer'}
-            </button>
+                {toggle}
+              </div>
+            </div>
           </div>
 
           <h3 className="flashcard-question">How well did you remember this?</h3>
@@ -336,7 +349,7 @@ function SessionComplete({ results, source, onBack }) {
   );
 }
 
-export default function QuizSession({ quiz, onBack }) {
+export default function QuizSession({ quiz, onBack, onStageChange }) {
   const stages = STAGES.map((stage) => ({
     stage,
     items: quiz.questions.filter((question) => question.format === stage.format),
@@ -344,6 +357,12 @@ export default function QuizSession({ quiz, onBack }) {
 
   const [stageIndex, setStageIndex] = useState(0);
   const [results, setResults] = useState([]);
+
+  // Figma breadcrumb: AI Study Tools / Multiple choice, / True / False, / Flashcards.
+  const crumb = stages[stageIndex]?.stage.title ?? 'Generated quiz';
+  useEffect(() => {
+    onStageChange?.(crumb);
+  }, [crumb, onStageChange]);
 
   const finishStage = (score) => {
     setResults((current) => [...current, { stage: stages[stageIndex].stage, score }]);

@@ -597,6 +597,20 @@ button:disabled {
   width: 100%;
 }
 
+/* BUG-04: delete sits after Save and Export, in the error colours used for destructive actions. */
+.notes-editor-toolbar > .notes-delete-button {
+  flex: 0 1 120px;
+  border-color: var(--error-border);
+  background: var(--surface);
+  color: var(--error);
+}
+
+.notes-editor-toolbar > .notes-delete-button:disabled {
+  border-color: var(--border);
+  background: var(--disabled);
+  color: var(--text-secondary);
+}
+
 .notes-content {
   flex: 1;
   width: 100%;
@@ -667,6 +681,46 @@ button:disabled {
 
 .export-menu button:hover {
   background: var(--selected);
+}
+
+/* AC-12.2: spinner inside a Generate button while the AI works. */
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -3px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.button[aria-busy='true']:disabled {
+  border-color: var(--primary);
+  background: var(--selected);
+  color: var(--primary);
+}
+
+.generate-progress {
+  color: var(--text);
+}
+
+.generate-progress-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* AI Study Tools: setup (Figma "Study setup" frame) */
@@ -1139,17 +1193,52 @@ button:disabled {
   line-height: 20px;
 }
 
-/* Flashcards */
+/* Flashcards. AC-12.3: the card turns over to show the answer. Both faces share one grid
+   cell, so the card is as tall as its longer side. */
 .flashcard {
+  margin-top: 32px;
+  perspective: 1600px;
+}
+
+.flashcard-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.flashcard-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   min-height: 300px;
-  margin-top: 32px;
   padding: 24px 31px 32px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--selected);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-face.is-back {
+  transform: rotateY(180deg);
+}
+
+.flashcard-front-recap {
+  margin-top: 24px;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashcard-inner {
+    transition: none;
+  }
 }
 
 .flashcard-front {
@@ -1160,7 +1249,7 @@ button:disabled {
 }
 
 .flashcard-answer-label {
-  margin-top: 40px;
+  margin-top: 32px;
 }
 
 .flashcard-back {
@@ -1666,7 +1755,7 @@ button:disabled {
     line-height: 30px;
   }
 
-  .flashcard {
+  .flashcard-face {
     padding: 20px 16px 24px;
   }
 

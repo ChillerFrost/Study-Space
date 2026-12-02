@@ -125,6 +125,7 @@ export default function NotesPage() {
   const exportRef = useRef(null);
   const focusTitleOnCreate = useRef(false);
   const addNoteRef = useRef(null);
+  const deleteDialogRef = useRef(null);
   const savedRef = useRef(savedNotes);
   const saveQueue = useRef(Promise.resolve());
   const targetKeyRef = useRef(null);
@@ -328,6 +329,17 @@ export default function NotesPage() {
     window.addEventListener(SAVE_NOTE_EVENT, onSaveNote);
     return () => window.removeEventListener(SAVE_NOTE_EVENT, onSaveNote);
   }, []);
+
+  // BUG-04: delete the selected note from the current save location, after a confirmation.
+  const deleteSelected = () => {
+    if (!isReady || !selected) return;
+    const index = notes.findIndex((note) => note.id === selected.id);
+    const next = notes.filter((note) => note.id !== selected.id);
+    setNotes(next);
+    persist(next, null);
+    deleteDialogRef.current?.close();
+    selectNote((next[index] ?? next[index - 1])?.id ?? null);
+  };
 
   const updateSelected = (changes) => {
     setNotes((current) =>
@@ -581,6 +593,14 @@ export default function NotesPage() {
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              className="button button-pill notes-delete-button"
+              disabled={!isReady || !selected}
+              onClick={() => deleteDialogRef.current?.showModal()}
+            >
+              Delete
+            </button>
           </div>
 
           <textarea
@@ -603,6 +623,31 @@ export default function NotesPage() {
           </p>
         </section>
       </div>
+
+      <dialog
+        ref={deleteDialogRef}
+        className="settings-dialog"
+        aria-labelledby="notes-delete-title"
+        onClick={(event) => {
+          if (event.target === deleteDialogRef.current) deleteDialogRef.current.close();
+        }}
+      >
+        <h2 className="settings-card-title" id="notes-delete-title">
+          Delete this note?
+        </h2>
+        <p className="settings-copy">
+          &ldquo;{selected?.title.trim() || 'Untitled note'}&rdquo; will be removed from{' '}
+          {describeTarget(target)}. This can&rsquo;t be undone.
+        </p>
+        <div className="settings-dialog-actions">
+          <button type="button" className="settings-button" onClick={() => deleteDialogRef.current?.close()}>
+            Cancel
+          </button>
+          <button type="button" className="settings-button is-danger-filled" onClick={deleteSelected}>
+            Delete note
+          </button>
+        </div>
+      </dialog>
     </>
   );
 }

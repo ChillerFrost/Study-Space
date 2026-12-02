@@ -16,6 +16,7 @@ import {
 } from '../lib/settings.js';
 import { fetchConnectionStatus } from '../services/api.js';
 import { testConnection } from '../services/studyGenerator.js';
+import { previewTheme, restoreSavedTheme } from '../lib/theme.js';
 
 const INSTRUCTIONS_PLACEHOLDER =
   'e.g. Always respond in bullet points. Focus on exam-style questions. Keep answers under 100 words.';
@@ -108,7 +109,7 @@ function Select({ id, value, onChange, children, className = '' }) {
   );
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({ active = true }) {
   const { session, signOut } = useSession();
   const [form, setForm] = useState(loadSettings);
   const [syncKey, setSyncKey] = useState(0);
@@ -152,6 +153,14 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  // BUG-06: the picked appearance shows right away while this page is open. Leaving without
+  // saving (or Cancel / Clear, which reset the form) puts the saved appearance back.
+  useEffect(() => {
+    if (active) previewTheme(form.appearance);
+    else restoreSavedTheme();
+  }, [active, form.appearance]);
+  useEffect(() => () => restoreSavedTheme(), []);
 
   const update = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }));
