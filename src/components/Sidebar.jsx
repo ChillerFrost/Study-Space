@@ -14,9 +14,12 @@ function connectionCaption(status) {
 }
 
 export const SECTIONS = [
+  // Account sits above the WORKSPACE list.
+  { id: 'account', label: 'Account', hash: '#/account', top: true },
   { id: 'notes', label: 'Notes', hash: '#/notes' },
   { id: 'ai-tools', label: 'AI Study Tools', hash: '#/ai-tools' },
-  { id: 'canvas', label: 'Canvas', hash: '#/canvas' },
+  { id: 'calendar', label: 'Calendar', hash: '#/calendar' },
+  { id: 'todo', label: 'To-do & Progress', hash: '#/todo' },
   // Settings lives in the sidebar footer (Figma, AC-11.1), not the main list.
   { id: 'settings', label: 'Settings', hash: '#/settings', footer: true },
 ];
@@ -33,6 +36,7 @@ function saveCaption(session) {
 }
 
 const SETTINGS = SECTIONS.find((section) => section.id === 'settings');
+const ACCOUNT = SECTIONS.find((section) => section.id === 'account');
 
 // Nav buttons "float in space": the cursor nudges them the way it is moving, a spring pulls
 // them back, and the nudge is capped so they never leave the sidebar.
@@ -133,9 +137,24 @@ export default function Sidebar({ activeId }) {
         <div className="sidebar-tagline">Your space to study</div>
       </div>
 
+      <nav className="sidebar-nav sidebar-account" aria-label="Account">
+        <FloatingNavItem
+          href={ACCOUNT.hash}
+          className={activeId === ACCOUNT.id ? ACTIVE_CLASSES : 'nav-item'}
+          aria-current={activeId === ACCOUNT.id ? 'page' : undefined}
+        >
+          <span className="nav-item-text">
+            <span className="nav-item-label">{ACCOUNT.label}</span>
+            <span className="nav-item-detail">
+              {session?.mode === 'online' ? session.email : 'Offline · not signed in'}
+            </span>
+          </span>
+        </FloatingNavItem>
+      </nav>
+
       <nav className="sidebar-nav" aria-label="Workspace">
         <div className="label sidebar-nav-label">WORKSPACE</div>
-        {SECTIONS.filter((section) => !section.footer).map((section) => {
+        {SECTIONS.filter((section) => !section.footer && !section.top).map((section) => {
           const isActive = section.id === activeId;
           return (
             <FloatingNavItem

@@ -32,12 +32,17 @@ export function formatShortDate(key) {
   return parseDateKey(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-// Six Monday-first rows, so the grid keeps its size in every month. Blank cells are null.
+// Six Monday-first rows, so the grid keeps its size in every month. Days before the 1st and
+// after the last day come from the previous and next months ({ inMonth: false }).
 export function buildMonthCells(year, month) {
   const leading = (new Date(year, month, 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
   return Array.from({ length: CELLS_PER_MONTH }, (_, index) => {
-    const day = index - leading + 1;
-    return day >= 1 && day <= daysInMonth ? day : null;
+    // new Date rolls day 0, negative days and days past the end into the neighbouring months.
+    const date = new Date(year, month, index - leading + 1);
+    return {
+      key: toDateKey(date.getFullYear(), date.getMonth(), date.getDate()),
+      day: date.getDate(),
+      inMonth: date.getMonth() === month,
+    };
   });
 }

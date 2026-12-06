@@ -1,100 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import PageHeader from '../components/PageHeader.jsx';
-import { useSession } from '../lib/session.js';
+import SecretInput from '../components/SecretInput.jsx';
 import {
   EMPTY_SETTINGS,
   MAX_INSTRUCTIONS,
-  MODEL_OPTIONS,
-  PROVIDER_KEY_FIELDS,
   SETTINGS_CHANGED_EVENT,
+  availableModelOptions,
   clearSettings,
-  isUsableKey,
+  customModelSource,
+  isHttpUrl,
   loadSettings,
   modelLabel,
-  providerForModel,
-  saveSettings,
+  newCustomModel,
+  resolveModelOption,
+  saveSettingsFields,
 } from '../lib/settings.js';
 import { fetchConnectionStatus } from '../services/api.js';
 import { testConnection } from '../services/studyGenerator.js';
-import { previewTheme, restoreSavedTheme } from '../lib/theme.js';
 
 const INSTRUCTIONS_PLACEHOLDER =
   'e.g. Always respond in bullet points. Focus on exam-style questions. Keep answers under 100 words.';
 
-const APPEARANCE_OPTIONS = [
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'system', label: 'System' },
-];
-
-const QUIZ_FORMAT_OPTIONS = [
-  { id: 'mixed', label: 'Multiple Choice + True/False' },
-  { id: 'multiple-choice', label: 'Multiple Choice' },
-  { id: 'true-false', label: 'True / False' },
-  { id: 'flashcards', label: 'Flashcards' },
-];
-
-const QUESTION_COUNTS = [5, 6, 10, 15, 20];
-
 const TEST_MESSAGES = {
   idle: 'Not tested yet',
   testing: 'Testing...',
-  failed: '❌ Connection failed — check your API key and model selection',
+  failed: '❌ Connection failed — check your API key, URL and model selection',
   offline: '❌ Connection failed — the Study-Space server is not running',
   unavailable: 'Connection test is not available on the server yet',
 };
 
 const TOAST_MS = 3000;
+const STORAGE_ERROR = 'Could not save. Browser storage is blocked or full.';
+const EMPTY_DRAFT = { baseUrl: '', apiKey: '', model: '' };
 
-function EyeIcon({ open }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
-      {!open && <path d="M4 4l16 16" />}
-    </svg>
-  );
-}
-
-// AC-11.6: the input is uncontrolled, so the key never becomes a value="" attribute in the DOM.
-// Its text is set through the DOM property whenever `syncKey` changes (load, cancel, clear,
-// switching provider).
-function SecretInput({ id, value, syncKey, onChange, placeholder, label, describedBy }) {
-  const inputRef = useRef(null);
-  const [shown, setShown] = useState(false);
-
-  useEffect(() => {
-    if (inputRef.current) inputRef.current.value = value;
-    setShown(false);
-    // Only re-sync on syncKey changes; typing updates the DOM directly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncKey]);
-
-  return (
-    <div className="settings-input-wrap">
-      <input
-        ref={inputRef}
-        id={id}
-        type={shown ? 'text' : 'password'}
-        className="settings-input has-icon"
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        aria-describedby={describedBy}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <button
-        type="button"
-        className="settings-input-icon"
-        aria-label={shown ? `Hide ${label}` : `Show ${label}`}
-        aria-pressed={shown}
-        onClick={() => setShown(!shown)}
-      >
-        <EyeIcon open={!shown} />
-      </button>
-    </div>
-  );
-}
+// The fields Save Settings writes. Appearance and Canvas belong to the Account page, and study
+// defaults to AI Study Tools, so a stale copy here never overwrites what they saved.
+const OWNED_FIELDS = ['llmModelOption', 'customModels', 'openaiApiKey', 'anthropicApiKey', 'customInstructions', 'autosaveNotes'];
 
 function Select({ id, value, onChange, children, className = '' }) {
   return (
@@ -109,29 +50,33 @@ function Select({ id, value, onChange, children, className = '' }) {
   );
 }
 
-export default function SettingsPage({ active = true }) {
-  const { session, signOut } = useSession();
+export default function SettingsPage() {
   const [form, setForm] = useState(loadSettings);
   const [syncKey, setSyncKey] = useState(0);
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [draftSync, setDraftSync] = useState(0);
+  const [draftError, setDraftError] = useState('');
   const [testState, setTestState] = useState('idle');
   const [toast, setToast] = useState('');
   const [saveError, setSaveError] = useState('');
   const [aiOnline, setAiOnline] = useState(false);
+  // Which providers the server's .env sets up; null until /api/health answers.
+  const [serverProviders, setServerProviders] = useState(null);
   const dialogRef = useRef(null);
   const toastTimer = useRef(null);
 
-  const provider = providerForModel(form.llmModelOption, form.customModel);
-  const keyField = PROVIDER_KEY_FIELDS[provider];
-  const apiKey = form[keyField];
-  const isCustom = form.llmModelOption === 'custom';
-  const customMissing = isCustom && !form.customModel.trim();
+  // The Model dropdown only offers models whose provider has a key (here or in .env), plus the
+  // custom models that were added.
+  const modelOptions = availableModelOptions(form, serverProviders ?? {});
+  const resolvedModel = resolveModelOption(form, serverProviders ?? {});
   const instructionsLength = form.customInstructions.length;
   const instructionsTooLong = instructionsLength > MAX_INSTRUCTIONS;
-  const canTest = isUsableKey(apiKey) && !customMissing && testState !== 'testing';
-  const canSave = !instructionsTooLong && !customMissing;
-  const isOnline = session?.mode === 'online';
+  const canTest = Boolean(form.llmModelOption) && testState !== 'testing';
+  const canSave = !instructionsTooLong;
+  const draftUrlInvalid = draft.baseUrl.trim() !== '' && !isHttpUrl(draft.baseUrl);
+  const canAddModel = isHttpUrl(draft.baseUrl) && draft.model.trim() !== '';
 
-  // Load fresh values into the form (first visit, Cancel, Clear, or settings saved elsewhere).
+  // Load fresh values into the form (Cancel).
   const reload = () => {
     setForm(loadSettings());
     setSyncKey((key) => key + 1);
@@ -142,7 +87,9 @@ export default function SettingsPage({ active = true }) {
     let cancelled = false;
     const check = () =>
       fetchConnectionStatus().then((status) => {
-        if (!cancelled) setAiOnline(status.ai);
+        if (cancelled) return;
+        setAiOnline(status.ai);
+        setServerProviders(status.providers);
       });
     check();
     window.addEventListener(SETTINGS_CHANGED_EVENT, check);
@@ -154,24 +101,18 @@ export default function SettingsPage({ active = true }) {
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  // BUG-06: the picked appearance shows right away while this page is open. Leaving without
-  // saving (or Cancel / Clear, which reset the form) puts the saved appearance back.
+  // Keep the picked model one of the available ones: when its key is removed or its custom model
+  // deleted (or none was picked yet), switch to the first available model, or to none.
   useEffect(() => {
-    if (active) previewTheme(form.appearance);
-    else restoreSavedTheme();
-  }, [active, form.appearance]);
-  useEffect(() => () => restoreSavedTheme(), []);
+    if (serverProviders === null || resolvedModel === form.llmModelOption) return;
+    setForm((current) => ({ ...current, llmModelOption: resolvedModel }));
+    setTestState('idle');
+  }, [serverProviders, resolvedModel, form.llmModelOption]);
 
   const update = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }));
     setSaveError('');
-    if (['llmModelOption', 'customModel', keyField].includes(key)) setTestState('idle');
-  };
-
-  const changeModel = (optionId) => {
-    update('llmModelOption', optionId);
-    // The key field shows the key for the newly selected provider.
-    setSyncKey((key) => key + 1);
+    if (['llmModelOption', 'openaiApiKey', 'anthropicApiKey'].includes(key)) setTestState('idle');
   };
 
   const showToast = (message) => {
@@ -180,14 +121,47 @@ export default function SettingsPage({ active = true }) {
     toastTimer.current = setTimeout(() => setToast(''), TOAST_MS);
   };
 
+  // These take effect right away, so they are saved without waiting for Save Settings.
+  const saveNow = (fields) => {
+    setForm((current) => ({ ...current, ...fields }));
+    if (!saveSettingsFields(fields)) setSaveError(STORAGE_ERROR);
+  };
+
+  const updateDraft = (key, value) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setDraftError('');
+  };
+
+  const addCustomModel = () => {
+    if (!canAddModel) return;
+    const baseUrl = draft.baseUrl.trim();
+    const model = draft.model.trim();
+    if (form.customModels.some((item) => item.baseUrl === baseUrl && item.model === model)) {
+      setDraftError('That model from that URL is already added.');
+      return;
+    }
+    const added = newCustomModel(draft);
+    saveNow({ customModels: [...form.customModels, added] });
+    // Pick the new model in the dropdown; Save Settings makes it the model AI tools use.
+    update('llmModelOption', `custom:${added.id}`);
+    setDraft(EMPTY_DRAFT);
+    setDraftSync((key) => key + 1);
+    showToast(`Added ${model}`);
+  };
+
+  const removeCustomModel = (id) => {
+    saveNow({ customModels: form.customModels.filter((item) => item.id !== id) });
+  };
+
   const save = (event) => {
     event.preventDefault();
     if (!canSave) return;
-    if (saveSettings(form)) {
+    const fields = Object.fromEntries(OWNED_FIELDS.map((key) => [key, form[key]]));
+    if (saveSettingsFields(fields)) {
       setForm(loadSettings());
       showToast('Settings saved successfully');
     } else {
-      setSaveError('Could not save. Browser storage is blocked or full.');
+      setSaveError(STORAGE_ERROR);
     }
   };
 
@@ -223,7 +197,7 @@ export default function SettingsPage({ active = true }) {
       <div className="settings-warning" role="note">
         <p className="settings-warning-title">
           <span aria-hidden="true">⚠️ </span>
-          Your API key is stored in your browser&rsquo;s local storage. Do not use this on a shared or
+          Your API keys are stored in your browser&rsquo;s local storage. Do not use this on a shared or
           public computer.
         </p>
         <p className="settings-warning-copy">
@@ -232,73 +206,151 @@ export default function SettingsPage({ active = true }) {
       </div>
 
       <form className="settings-form" onSubmit={save} noValidate>
-        <div className="settings-grid">
-          <div className="settings-column">
-            <section className="panel settings-card" aria-labelledby="settings-llm-title">
-              <div className="settings-card-header">
-                <h2 className="settings-card-title" id="settings-llm-title">
-                  LLM connection
-                </h2>
-                <span className={aiOnline ? 'settings-chip is-online' : 'settings-chip'}>
-                  {aiOnline ? 'AI TOOLS ONLINE' : 'AI TOOLS OFFLINE'}
-                </span>
-              </div>
-              <p className="settings-copy">Bring your own key to power quizzes and summaries.</p>
+        <section className="panel settings-card settings-main" aria-labelledby="settings-llm-title">
+          <div className="settings-card-header">
+            <h2 className="settings-card-title" id="settings-llm-title">
+              AI &amp; workspace
+            </h2>
+            <span className={aiOnline ? 'settings-chip is-online' : 'settings-chip'}>
+              {aiOnline ? 'AI TOOLS ONLINE' : 'AI TOOLS OFFLINE'}
+            </span>
+          </div>
+          <p className="settings-copy">Bring your own key to power quizzes and summaries.</p>
 
-              <label className="settings-label" htmlFor="settings-api-key">
-                LLM API Key
+          <div className="settings-card-columns">
+            <div className="settings-card-column">
+              <label className="settings-label" htmlFor="settings-openai-key">
+                ChatGPT (OpenAI) API key
               </label>
               <SecretInput
-                id="settings-api-key"
-                label="API key"
-                value={apiKey}
-                syncKey={`${syncKey}:${keyField}`}
-                placeholder="Paste your OpenAI, Anthropic, or compatible API key here"
-                describedBy="settings-api-key-hint"
-                onChange={(value) => update(keyField, value)}
+                id="settings-openai-key"
+                label="ChatGPT API key"
+                value={form.openaiApiKey}
+                syncKey={syncKey}
+                placeholder={serverProviders?.openai ? 'Uses the server .env key when blank' : 'sk-...'}
+                onChange={(value) => update('openaiApiKey', value)}
               />
-              <p className="settings-hint" id="settings-api-key-hint">
-                Paste your OpenAI, Anthropic, or compatible API key here
-              </p>
 
+              <label className="settings-label" htmlFor="settings-anthropic-key">
+                Claude (Anthropic) API key
+              </label>
+              <SecretInput
+                id="settings-anthropic-key"
+                label="Claude API key"
+                value={form.anthropicApiKey}
+                syncKey={syncKey}
+                placeholder={serverProviders?.anthropic ? 'Uses the server .env key when blank' : 'sk-ant-...'}
+                onChange={(value) => update('anthropicApiKey', value)}
+              />
+
+              <div className="settings-divider" />
+              <div className="settings-label-row">
+                <span className="settings-label">Custom models</span>
+                <span className="caption">OpenAI-compatible APIs</span>
+              </div>
+              {form.customModels.length === 0 ? (
+                <p className="settings-hint">No custom models added yet.</p>
+              ) : (
+                <ul className="custom-model-list" aria-label="Added custom models">
+                  {form.customModels.map((item) => (
+                    <li key={item.id} className="custom-model">
+                      <span className="custom-model-text">
+                        <span className="custom-model-name">{item.model}</span>
+                        <span className="caption">
+                          from {customModelSource(item.baseUrl)} · {item.apiKey ? 'key saved' : 'no key'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="settings-button is-danger custom-model-remove"
+                        aria-label={`Remove ${item.model} from ${customModelSource(item.baseUrl)}`}
+                        onClick={() => removeCustomModel(item.id)}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="custom-model-add">
+                <label className="settings-label" htmlFor="settings-custom-url">
+                  URL
+                </label>
+                <input
+                  id="settings-custom-url"
+                  className={draftUrlInvalid ? 'settings-input is-invalid' : 'settings-input'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://api.example.com/v1"
+                  value={draft.baseUrl}
+                  aria-invalid={draftUrlInvalid}
+                  onChange={(event) => updateDraft('baseUrl', event.target.value)}
+                />
+                <label className="settings-label" htmlFor="settings-custom-key">
+                  API key
+                </label>
+                <SecretInput
+                  id="settings-custom-key"
+                  label="custom model API key"
+                  value={draft.apiKey}
+                  syncKey={draftSync}
+                  placeholder="Leave blank if the server doesn't need one"
+                  onChange={(value) => updateDraft('apiKey', value)}
+                />
+                <label className="settings-label" htmlFor="settings-custom-model">
+                  Model name
+                </label>
+                <input
+                  id="settings-custom-model"
+                  className="settings-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="e.g. llama3.1:8b"
+                  value={draft.model}
+                  onChange={(event) => updateDraft('model', event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      addCustomModel();
+                    }
+                  }}
+                />
+                <div className="settings-test-row">
+                  <button type="button" className="settings-button" disabled={!canAddModel} onClick={addCustomModel}>
+                    Add Model
+                  </button>
+                  <span className={draftError || draftUrlInvalid ? 'settings-hint is-error' : 'settings-hint'} role="status">
+                    {draftError ||
+                      (draftUrlInvalid
+                        ? 'Enter a full URL starting with https:// or http://.'
+                        : 'The base URL usually ends in /v1. Added models are saved right away.')}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-card-column">
               <label className="settings-label" htmlFor="settings-model">
                 Model
               </label>
               <Select
                 id="settings-model"
                 value={form.llmModelOption}
-                onChange={(event) => changeModel(event.target.value)}
+                onChange={(event) => update('llmModelOption', event.target.value)}
               >
-                {MODEL_OPTIONS.map((option) => (
+                {modelOptions.length === 0 && <option value="">No models available</option>}
+                {modelOptions.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.label}
                   </option>
                 ))}
               </Select>
-              <p className="settings-hint">GPT-4o · GPT-4o Mini · Claude 3.5 Sonnet · Custom model ID</p>
-
-              {isCustom && (
-                <>
-                  <label className="settings-label" htmlFor="settings-custom-model">
-                    Custom model ID
-                  </label>
-                  <input
-                    id="settings-custom-model"
-                    className="settings-input"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="e.g. gpt-4.1 or claude-sonnet-5-5"
-                    value={form.customModel}
-                    aria-invalid={customMissing}
-                    onChange={(event) => update('customModel', event.target.value)}
-                  />
-                  <p className={customMissing ? 'settings-hint is-error' : 'settings-hint'}>
-                    {customMissing
-                      ? 'Enter a model ID to save or test.'
-                      : 'Model IDs starting with “claude” use Anthropic; others use an OpenAI-compatible API.'}
-                  </p>
-                </>
-              )}
+              <p className="settings-hint">
+                {modelOptions.length === 0
+                  ? 'Add a ChatGPT or Claude API key, or a custom model, to choose a model.'
+                  : 'Only models you have a key for, or have added, are listed.'}
+              </p>
 
               <div className="settings-label-row">
                 <label className="settings-label" htmlFor="settings-instructions">
@@ -332,85 +384,15 @@ export default function SettingsPage({ active = true }) {
               )}
 
               <div className="settings-test-row">
-                <button
-                  type="button"
-                  className="settings-button"
-                  disabled={!canTest}
-                  onClick={runTest}
-                >
+                <button type="button" className="settings-button" disabled={!canTest} onClick={runTest}>
                   Test Connection
                 </button>
-                <span
-                  className={`settings-test-status is-${testState}`}
-                  role="status"
-                  aria-live="polite"
-                >
+                <span className={`settings-test-status is-${testState}`} role="status" aria-live="polite">
                   {testMessage}
                 </span>
               </div>
-              <p className="settings-hint settings-test-hint">
-                Add and test a key before using AI generation.
-              </p>
-            </section>
+              <p className="settings-hint settings-test-hint">Test your model before using AI generation.</p>
 
-            <section className="panel settings-card" aria-labelledby="settings-canvas-title">
-              <h2 className="settings-card-title" id="settings-canvas-title">
-                Canvas connection
-              </h2>
-              <p className="settings-copy">
-                Create a token in Canvas under Account &rsaquo; Settings &rsaquo; New Access Token.
-              </p>
-              <label className="settings-label" htmlFor="settings-canvas-url">
-                Canvas base URL
-              </label>
-              <input
-                id="settings-canvas-url"
-                className="settings-input"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="https://yourschool.instructure.com/api/v1"
-                value={form.canvasBaseUrl}
-                onChange={(event) => update('canvasBaseUrl', event.target.value)}
-              />
-              <label className="settings-label" htmlFor="settings-canvas-token">
-                Canvas API token
-              </label>
-              <SecretInput
-                id="settings-canvas-token"
-                label="Canvas token"
-                value={form.canvasToken}
-                syncKey={syncKey}
-                placeholder="Uses the server .env value when blank"
-                onChange={(value) => update('canvasToken', value)}
-              />
-            </section>
-          </div>
-
-          <div className="settings-column">
-            <section className="panel settings-card" aria-labelledby="settings-workspace-title">
-              <h2 className="settings-card-title" id="settings-workspace-title">
-                Workspace preferences
-              </h2>
-              <fieldset className="settings-fieldset">
-                <legend className="settings-label">Appearance</legend>
-                <div className="segmented">
-                  {APPEARANCE_OPTIONS.map((option) => (
-                    <label
-                      key={option.id}
-                      className={form.appearance === option.id ? 'segmented-option is-selected' : 'segmented-option'}
-                    >
-                      <input
-                        type="radio"
-                        name="appearance"
-                        className="visually-hidden"
-                        checked={form.appearance === option.id}
-                        onChange={() => update('appearance', option.id)}
-                      />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
               <div className="settings-divider" />
               <div className="settings-toggle-row">
                 <div>
@@ -434,51 +416,10 @@ export default function SettingsPage({ active = true }) {
                   <span className="switch" aria-hidden="true" />
                 </label>
               </div>
-            </section>
 
-            <section className="panel settings-card" aria-labelledby="settings-study-title">
-              <h2 className="settings-card-title" id="settings-study-title">
-                Study defaults
-              </h2>
-              <label className="settings-label" htmlFor="settings-quiz-format">
-                Default quiz format
-              </label>
-              <Select
-                id="settings-quiz-format"
-                value={form.defaultQuizFormat}
-                onChange={(event) => update('defaultQuizFormat', event.target.value)}
-              >
-                {QUIZ_FORMAT_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-              <div className="settings-inline-row">
-                <label className="settings-label" htmlFor="settings-question-count">
-                  Questions per quiz
-                </label>
-                <Select
-                  id="settings-question-count"
-                  className="is-compact"
-                  value={form.questionsPerQuiz}
-                  onChange={(event) => update('questionsPerQuiz', Number(event.target.value))}
-                >
-                  {QUESTION_COUNTS.map((count) => (
-                    <option key={count} value={count}>
-                      {count}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <p className="settings-hint settings-study-hint">Used when starting a new study session.</p>
-            </section>
-
-            <section className="panel settings-card" aria-labelledby="settings-reset-title">
-              <h2 className="settings-card-title" id="settings-reset-title">
-                Local data &amp; reset
-              </h2>
-              <p className="settings-copy">Remove your saved key and preferences.</p>
+              <div className="settings-divider" />
+              <div className="settings-label">Local data &amp; reset</div>
+              <p className="settings-hint">Remove your saved keys, custom models and preferences.</p>
               <div className="settings-test-row">
                 <button
                   type="button"
@@ -489,28 +430,9 @@ export default function SettingsPage({ active = true }) {
                 </button>
                 <span className="caption">Confirmation required</span>
               </div>
-            </section>
-
-            <section className="panel settings-card" aria-labelledby="settings-account-title">
-              <h2 className="settings-card-title" id="settings-account-title">
-                Account
-              </h2>
-              <p className="settings-copy">
-                {isOnline ? (
-                  <>
-                    Signed in as <strong>{session.email}</strong>. Notes save to{' '}
-                    {session.saveTo === 'cloud' ? 'your account (cloud)' : 'this computer (local)'}.
-                  </>
-                ) : (
-                  'You are working offline. Notes save only to this computer.'
-                )}
-              </p>
-              <button type="button" className="settings-button settings-account-button" onClick={signOut}>
-                {isOnline ? 'Sign out' : 'Sign in or create an account'}
-              </button>
-            </section>
+            </div>
           </div>
-        </div>
+        </section>
 
         <section className="panel settings-savebar">
           <div>
@@ -546,8 +468,8 @@ export default function SettingsPage({ active = true }) {
           Clear all settings?
         </h2>
         <p className="settings-copy">
-          This removes your saved API key, model, custom instructions, Canvas connection and
-          preferences from this browser. Your notes are not affected.
+          This removes your saved API keys, custom models, model choice, custom instructions, Canvas
+          connection and preferences from this browser. Your notes and account are not affected.
         </p>
         <div className="settings-dialog-actions">
           <button type="button" className="settings-button" onClick={() => dialogRef.current?.close()}>

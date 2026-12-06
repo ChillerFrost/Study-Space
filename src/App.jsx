@@ -3,27 +3,33 @@ import Sidebar, { SECTIONS } from './components/Sidebar.jsx';
 import TopBar from './components/TopBar.jsx';
 import NotesPage from './pages/NotesPage.jsx';
 import AiStudyToolsPage from './pages/AiStudyToolsPage.jsx';
-import CanvasPage from './pages/CanvasPage.jsx';
+import CalendarPage from './pages/CalendarPage.jsx';
+import TodoPage from './pages/TodoPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import AccountPage from './pages/AccountPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import StarField from './components/StarField.jsx';
 import { SessionContext, loadSession, storeSession } from './lib/session.js';
 import { fetchCurrentUser, logout } from './services/auth.js';
 import { AuthError } from './services/api.js';
+import { useCanvasAssignments } from './lib/useCanvasAssignments.js';
 
-const DEFAULT_SECTION = SECTIONS[0];
+const DEFAULT_SECTION = SECTIONS.find((section) => section.id === 'notes');
 
-// Reads the current hash. Shorthand (#notes) is rewritten to its canonical
-// route (#/notes); a missing or unknown hash is rewritten to the default.
+// Old links to pages that were renamed.
+const RENAMED = { '#/canvas': '#/calendar', '#canvas': '#/calendar' };
+
+// Reads the current hash. Shorthand (#notes) and renamed pages (#/canvas) are rewritten to their
+// canonical route (#/notes, #/calendar); a missing or unknown hash is rewritten to the default.
 // Both use replaceState, so no dead entry is left in the browser history
 // and Back/Forward keep working.
 function resolveSection() {
-  const { hash } = window.location;
+  const hash = RENAMED[window.location.hash] ?? window.location.hash;
   const match = SECTIONS.find((section) => section.hash === hash);
-  if (match) return match;
+  if (match && hash === window.location.hash) return match;
 
   const shorthand = SECTIONS.find((section) => section.hash.replace('#/', '#') === hash);
-  const target = shorthand ?? DEFAULT_SECTION;
+  const target = match ?? shorthand ?? DEFAULT_SECTION;
   window.history.replaceState(null, '', target.hash);
   return target;
 }
@@ -32,6 +38,8 @@ export default function App() {
   const [section, setSection] = useState(resolveSection);
   const [aiBreadcrumb, setAiBreadcrumb] = useState(null);
   const [session, setSessionState] = useState(loadSession);
+  // Shared by the Calendar and To-do & Progress pages.
+  const canvas = useCanvasAssignments();
 
   const setSession = useCallback((next) => {
     storeSession(next);
@@ -85,8 +93,14 @@ export default function App() {
             <div hidden={section.id !== 'ai-tools'}>
               <AiStudyToolsPage onBreadcrumbChange={setAiBreadcrumb} />
             </div>
-            <div hidden={section.id !== 'canvas'}>
-              <CanvasPage />
+            <div hidden={section.id !== 'calendar'}>
+              <CalendarPage canvas={canvas} />
+            </div>
+            <div hidden={section.id !== 'todo'}>
+              <TodoPage canvas={canvas} />
+            </div>
+            <div hidden={section.id !== 'account'}>
+              <AccountPage />
             </div>
             <div hidden={section.id !== 'settings'}>
               <SettingsPage active={section.id === 'settings'} />

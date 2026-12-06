@@ -94,6 +94,13 @@ export async function requireUser(req) {
   return user;
 }
 
+// Signs out every other session of this user (after a password change), keeping this one.
+export async function deleteOtherSessions(req, userId) {
+  const token = bearerToken(req);
+  const db = await getDb();
+  await db.collection('sessions').deleteMany({ userId, tokenHash: { $ne: token ? hashToken(token) : '' } });
+}
+
 export function publicUser(user) {
   return { email: user.email, createdAt: user.createdAt };
 }

@@ -19,6 +19,10 @@ export function resetPassword(email, code, password) {
 }
 */
 
+export function changePassword(currentPassword, newPassword) {
+  return apiRequest('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } });
+}
+
 export async function logout() {
   try {
     await apiRequest('/auth/logout', { method: 'POST' });

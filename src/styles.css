@@ -1,65 +1,72 @@
-/* Studyspace "retro space" theme. Light: cream paper with a night-sky sidebar.
-   Dark (Settings › Appearance): deep space. Every colour below is a token, so components
-   pick up both themes without their own overrides. */
+/* Studyspace "retro space" theme. Light: calm blue-green sky with soft off-white panels (no pure
+   white, which is harsh on the eyes) and a deep-ocean sidebar. Dark (Settings › Appearance): deep
+   space. Every colour below is a token, so components pick up both themes without their own
+   overrides. */
 :root {
   color-scheme: light;
-  --surface: #fdfbf5;
-  --background: #fcf3e9;
-  --page-background: #fcf3e9;
-  --field: #f3f1ea;
-  --primary: #64548f;
-  --primary-hover: #54467b;
-  --selected: #e6e0f4;
-  --text: #23253a;
-  --text-secondary: #5e6072;
-  --border: #d6d2c6;
-  --disabled: #e6e0d4;
+  --surface: #eef3f1;
+  --background: #e2ecea;
+  --page-background:
+    radial-gradient(ellipse 60% 50% at 0% 0%, rgb(118 170 205 / 30%), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 100% 100%, rgb(120 190 160 / 28%), transparent 70%),
+    linear-gradient(160deg, #dde9ef 0%, #e2ede9 55%, #dcebe2 100%);
+  --field: #e4ecea;
+  --primary: #2a6b84;
+  --primary-hover: #215a70;
+  --selected: #d3e8e2;
+  --text: #1d2c35;
+  --text-secondary: #4b5f68;
+  --border: #bfd0ce;
+  --disabled: #d6e1df;
   --error: #a3372c;
-  --error-bg: #fbefec;
-  --error-border: #e3b5ad;
-  --warning-bg: #fbf0d4;
-  --warning-border: #e6cc8c;
-  --warning-text: #634510;
-  --success: #3b6a45;
-  --success-strong: #3b6a45;
-  --success-bg: #e7f0e3;
-  --success-soft: #e7f0e3;
-  --success-border: #a9c6a3;
-  --on-primary: #ffffff;
+  --error-bg: #f5e6e2;
+  --error-border: #dfb2a9;
+  --warning-bg: #f3ecd2;
+  --warning-border: #dcc88c;
+  --warning-text: #5b4310;
+  --success: #2f6a48;
+  --success-strong: #2f6a48;
+  --success-bg: #dcece2;
+  --success-soft: #dcece2;
+  --success-border: #9fc4ab;
+  --on-primary: #f4f8f7;
   /* Retro offset shadow under panels and buttons. */
-  --shadow-hard: #e2ddcf;
-  --shadow-button: #2f2a4a;
-  --overlay: rgb(20 21 38 / 50%);
-  /* Night-sky sidebar (dark in both themes). */
-  --nav-bg: #1b1d32;
-  --nav-item: #24263f;
-  --nav-item-border: #3b3d5c;
+  --shadow-hard: #c9d9d6;
+  --shadow-button: #1b3442;
+  --overlay: rgb(16 32 40 / 50%);
+  /* Deep-ocean sidebar (dark in both themes). */
+  --nav-bg: #14283a;
+  --nav-item: #1b3449;
+  --nav-item-border: #2f4b62;
   --nav-text: #eef0ff;
-  --nav-muted: #a7aac6;
-  --nav-active-bg: #d8e6cf;
-  --nav-active-border: #a8c49b;
-  --nav-active-text: #1f2b20;
-  --nav-glow: rgb(160 140 255 / 22%);
+  --nav-muted: #a3b8c6;
+  --nav-active-bg: #d3eadb;
+  --nav-active-border: #98c6a8;
+  --nav-active-text: #18301f;
+  --nav-glow: rgb(110 190 200 / 24%);
   --radius: 4px;
   --radius-small: 3px;
   --font-display: 'Audiowide', 'Inter Variable', system-ui, sans-serif;
   --font-mono: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
-/* Settings › Appearance › Dark (set on <html data-theme="dark"> by src/lib/theme.js) */
+/* Settings › Appearance › Dark (set on <html data-theme="dark"> by src/lib/theme.js).
+   Same approach as light: no pure white or pure black, and a background that glows softly
+   from two corners instead of one flat band. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --surface: #161a33;
-  --background: #0d0d27;
+  --surface: #181c36;
+  --background: #0f1029;
   --page-background:
-    radial-gradient(ellipse 70% 45% at 50% 110%, rgb(58 46 170 / 55%), transparent 70%),
-    linear-gradient(180deg, #0b0b22 0%, #12123d 55%, #1b1860 100%);
-  --field: #1d2140;
+    radial-gradient(ellipse 60% 50% at 0% 0%, rgb(96 70 190 / 30%), transparent 70%),
+    radial-gradient(ellipse 65% 50% at 100% 100%, rgb(150 60 170 / 24%), transparent 70%),
+    linear-gradient(160deg, #0e0e28 0%, #13133a 55%, #191650 100%);
+  --field: #1f2342;
   --primary: #a99af0;
   --primary-hover: #bdb1f6;
   --selected: #2a2752;
-  --text: #ebe9f8;
-  --text-secondary: #a6a6c4;
+  --text: #e1def0;
+  --text-secondary: #a3a3c0;
   --border: #30345c;
   --disabled: #23274a;
   --error: #ff9d92;
@@ -73,15 +80,15 @@
   --success-bg: #15291f;
   --success-soft: #15291f;
   --success-border: #2f5c3d;
-  --on-primary: #15122c;
-  --shadow-hard: #05060f;
-  --shadow-button: #05060f;
-  --overlay: rgb(3 4 12 / 70%);
-  --nav-bg: #080918;
-  --nav-item: #14162d;
-  --nav-item-border: #2c2f55;
-  --nav-text: #eef0ff;
-  --nav-muted: #9ea2c8;
+  --on-primary: #17142e;
+  --shadow-hard: #090a1a;
+  --shadow-button: #090a1a;
+  --overlay: rgb(6 7 18 / 70%);
+  --nav-bg: #0b0c1f;
+  --nav-item: #161834;
+  --nav-item-border: #2e3158;
+  --nav-text: #e4e3f4;
+  --nav-muted: #9a9ec4;
   --nav-active-bg: #2b4634;
   --nav-active-border: #5f8f66;
   --nav-active-text: #d6efc8;
@@ -274,6 +281,31 @@ button:disabled {
 
 .sidebar-nav-label {
   padding: 0 8px;
+}
+
+/* Account tab above the WORKSPACE list: its label plus who is signed in. */
+.sidebar-nav.sidebar-account {
+  padding-top: 16px;
+}
+
+.nav-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.nav-item-detail {
+  overflow: hidden;
+  color: var(--nav-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-item.is-active .nav-item-detail {
+  color: inherit;
+  opacity: 0.75;
 }
 
 /* Nav buttons float and can be nudged by the cursor (see FloatingNavItem in Sidebar.jsx).
@@ -944,6 +976,18 @@ button:disabled {
   flex-direction: column;
   gap: 24px;
   min-width: 0;
+}
+
+/* Quiz setup with the Study defaults box beside it. */
+.ai-quiz-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: stretch;
+  gap: 24px;
+}
+
+.ai-defaults-panel .settings-label {
+  margin-top: 16px;
 }
 
 .ai-summary-panel {
@@ -1726,22 +1770,28 @@ button:disabled {
 }
 
 /* Canvas */
-.canvas-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 24px;
+/* Calendar: the month fills the rest of the window (topbar 64px + workspace padding 80px). */
+.calendar-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 144px);
+}
+
+.calendar-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 .calendar-subtitle {
-  margin-top: 8px;
+  margin-top: 2px;
 }
 
 .calendar-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-top: 20px;
+  gap: 16px;
 }
 
 .calendar-month {
@@ -1750,18 +1800,13 @@ button:disabled {
   line-height: 32px;
 }
 
-.calendar-demo {
-  font-size: 12px;
-}
-
 .calendar-nav {
   display: flex;
   gap: 8px;
-  margin-left: 8px;
 }
 
 .calendar-nav button {
-  width: 32px;
+  min-width: 32px;
   height: 32px;
   padding: 0;
   border: 1px solid var(--border);
@@ -1772,139 +1817,375 @@ button:disabled {
   line-height: 1;
 }
 
+.calendar-nav .calendar-today {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
 .calendar-weekdays,
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  column-gap: 8px;
+  column-gap: 6px;
 }
 
 .calendar-weekdays {
-  margin-top: 20px;
+  margin-top: 16px;
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
 }
 
+/* Rows share the height that is left; each fits the day number and five 18px boxes. */
 .calendar-grid {
-  grid-auto-rows: 56px;
-  row-gap: 8px;
-  margin-top: 16px;
+  flex: 1;
+  grid-template-rows: repeat(6, minmax(128px, 1fr));
+  row-gap: 6px;
+  margin-top: 8px;
 }
 
 .calendar-day {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  gap: 2px;
   min-width: 0;
-  padding: 0 7px;
+  min-height: 0;
+  padding: 4px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--background);
   color: var(--text-secondary);
   font-size: 12px;
-  line-height: 24px;
-  text-align: left;
+  cursor: pointer;
 }
 
-.calendar-day.has-assignment {
-  background: var(--selected);
-  color: var(--primary);
+.calendar-day.is-other-month {
+  background: none;
 }
 
-.calendar-day.has-assignment .calendar-day-number {
-  font-weight: 600;
+.calendar-day.is-other-month .calendar-day-number,
+.calendar-day.is-other-month .calendar-chip,
+.calendar-day.is-other-month .calendar-more {
+  opacity: 0.55;
 }
 
 .calendar-day.is-selected {
   border-color: var(--primary);
 }
 
-.calendar-day-course {
-  max-width: 100%;
-  margin-top: 4px;
+.calendar-day-number {
+  flex: none;
+  align-self: flex-start;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.calendar-day.has-assignment .calendar-day-number {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.calendar-day.is-today .calendar-day-number {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.calendar-day-number:hover {
+  background: var(--selected);
+}
+
+/* One thin box per assignment, coloured by course like Canvas. */
+.calendar-chip,
+.day-popover-item,
+.todo-item {
+  --course-color: hsl(var(--course-hue, 250) 62% 56%);
+}
+
+.calendar-chip {
+  flex: none;
+  display: block;
+  width: 100%;
+  height: 18px;
+  padding: 0 5px;
   overflow: hidden;
-  font-size: 10px;
-  font-weight: 500;
+  border: 0;
+  border-left: 3px solid var(--course-color);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--course-color) 16%, var(--surface));
+  color: var(--text);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The calendar sets the row height; the agenda fills it and scrolls when it has more. */
-.agenda-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  contain: size;
+.calendar-chip:hover {
+  background: color-mix(in srgb, var(--course-color) 30%, var(--surface));
 }
 
-.agenda-subtitle {
-  margin-top: 16px;
+.calendar-chip.is-done {
+  opacity: 0.6;
 }
 
-.agenda-list {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-  margin: 16px -8px 0;
-  padding: 0 8px;
-  overflow-y: auto;
-}
-
-.assignment-card {
+.calendar-more {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 11px 16px 10px;
-  border: 1px solid var(--border);
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 5px;
+  border: 0;
   border-radius: var(--radius-small);
-  background: var(--surface);
-  text-align: left;
+  background: none;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
 }
 
-.assignment-card.is-selected {
-  border-color: var(--primary);
+.calendar-more:hover {
   background: var(--selected);
 }
 
-.assignment-course,
-.assignment-due {
+.assignment-course {
   color: var(--text-secondary);
 }
 
-.assignment-course {
-  margin-top: 4px;
+.assignment-status.is-submitted {
+  color: var(--success);
 }
 
-.assignment-title {
-  margin-top: 4px;
-  font-size: 16px;
+.assignment-status.is-missing,
+.assignment-status.is-late {
+  color: var(--error);
+}
+
+.assignment-status.is-todo {
+  color: var(--primary);
+}
+
+.assignment-status.is-excused {
+  color: var(--text-secondary);
+}
+
+/* To-do & Progress */
+.todo-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: start;
+  gap: 24px;
+}
+
+.todo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.todo-show-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.todo-group-title {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.todo-group-title.is-overdue {
+  color: var(--error);
+}
+
+.todo-items,
+.gpa-course-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--course-color);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.todo-item:hover {
+  background: var(--selected);
+}
+
+.todo-item.is-submitted,
+.todo-item.is-excused {
+  opacity: 0.65;
+}
+
+.todo-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.todo-item-title {
+  overflow: hidden;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.assignment-due {
-  margin-top: 8px;
+.todo-item-meta {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.gpa-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--selected);
+}
+
+.gpa-main,
+.gpa-split > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.gpa-value {
+  color: var(--primary);
+  font-family: var(--font-display);
+  font-size: 48px;
+  line-height: 56px;
+}
+
+.gpa-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.gpa-small {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.gpa-courses {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.gpa-course {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 36px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--background);
+}
+
+.gpa-course.is-excluded {
+  opacity: 0.55;
+}
+
+.gpa-course-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.gpa-course-code {
+  font-weight: 600;
+}
+
+.gpa-course-letter {
+  font-weight: 600;
+  text-align: center;
+}
+
+.gpa-course-credits {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gpa-course-credits input {
+  width: 52px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.gpa-note {
+  margin-top: 16px;
 }
 
 /* Narrower screens: stack panels; the 1360px desktop layout above is unchanged. */
 @media (max-width: 1240px) {
   .ai-layout,
   .study-layout,
-  .canvas-layout {
+  .todo-layout {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
   }
 
-  .agenda-panel {
-    contain: none;
-  }
-
-  .agenda-list {
-    overflow-y: visible;
+  .calendar-grid {
+    grid-template-rows: repeat(6, minmax(112px, 1fr));
   }
 
   .ai-quiz-panel,
@@ -2089,19 +2370,17 @@ button:disabled {
   }
 
   .calendar-day {
-    padding: 0 4px;
+    padding: 2px;
   }
 
-  .calendar-day-course {
-    font-size: 9px;
+  .calendar-chip,
+  .calendar-more {
+    padding: 0 3px;
+    font-size: 10px;
   }
 
   .calendar-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .calendar-demo {
-    grid-row: 2;
+    flex-wrap: wrap;
   }
 }
 
@@ -2266,18 +2545,103 @@ button:disabled {
   line-height: 20px;
 }
 
-.settings-grid {
+/* Settings: an Account card, then one main card; each splits into two columns. */
+/* Account page: sign-in on the left; appearance and Canvas stacked on the right. */
+.account-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 384px;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
+  gap: 24px;
 }
 
-.settings-column {
+.account-canvas-url {
+  overflow-wrap: anywhere;
+}
+
+.account-column {
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.settings-card-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 40px;
+}
+
+.settings-card-column {
   min-width: 0;
+}
+
+.settings-account-email {
+  margin-top: 4px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-password {
+  margin-top: 8px;
+}
+
+.settings-password .settings-input {
+  margin-top: 8px;
+}
+
+.custom-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.custom-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--background);
+}
+
+.custom-model-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 20px;
+}
+
+.custom-model-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.custom-model-text .caption {
+  overflow-wrap: anywhere;
+}
+
+.settings-button.custom-model-remove {
+  flex: none;
+  margin-top: 0;
+}
+
+.custom-model-add {
+  margin-top: 8px;
+  padding: 0 16px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
+.custom-model-add .settings-label {
+  margin-top: 12px;
 }
 
 .settings-card {
@@ -2603,21 +2967,6 @@ button:disabled {
   margin-top: 14px;
 }
 
-.settings-inline-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.settings-inline-row .settings-label {
-  margin-top: 0;
-}
-
-.settings-study-hint {
-  margin-top: 12px;
-}
 
 .settings-savebar {
   display: flex;
@@ -2689,7 +3038,9 @@ button:disabled {
 }
 
 @media (max-width: 1040px) {
-  .settings-grid {
+  .settings-card-columns,
+  .account-layout,
+  .ai-quiz-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -2820,7 +3171,7 @@ button:disabled {
   font-size: 13px;
 }
 
-/* Canvas: assignments popover for a clicked day */
+/* Calendar: popover for a clicked day or assignment */
 .calendar-grid {
   position: relative;
 }
@@ -2830,12 +3181,13 @@ button:disabled {
   z-index: 10;
   display: flex;
   flex-direction: column;
-  max-height: 320px;
+  max-height: 420px;
   padding: 15px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 8px 24px rgb(32 43 60 / 16%);
+  box-shadow: 0 8px 24px rgb(15 19 26 / 22%);
+  cursor: auto;
 }
 
 .day-popover:focus {
@@ -2875,12 +3227,14 @@ button:disabled {
   margin-top: 8px;
 }
 
+/* The whole day's list scrolls when it is longer than the popover. */
 .day-popover-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 12px 0 0;
-  padding: 0;
+  gap: 6px;
+  min-height: 0;
+  margin: 12px -4px 0 0;
+  padding: 0 4px 0 0;
   overflow-y: auto;
   list-style: none;
 }
@@ -2888,20 +3242,92 @@ button:disabled {
 .day-popover-item {
   display: flex;
   flex-direction: column;
-  padding: 9px 11px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 7px 10px;
   border: 1px solid var(--border);
+  border-left: 4px solid var(--course-color);
   border-radius: var(--radius-small);
   background: var(--background);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+}
+
+.day-popover-item:hover {
+  background: var(--selected);
+}
+
+.day-popover-item-title {
+  font-size: 14px;
+  font-weight: 600;
   line-height: 20px;
 }
 
-.day-popover-link {
+.day-popover-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+  margin-top: 10px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.day-popover-back {
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.day-popover-assignment-title {
+  margin: 2px 0 8px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.day-popover-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.day-popover-facts > div {
+  display: flex;
+  gap: 8px;
+}
+
+.day-popover-facts dt {
+  width: 52px;
+  color: var(--text-secondary);
+}
+
+.day-popover-facts dd {
+  margin: 0;
+}
+
+.day-popover-description {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.day-popover-open {
+  margin-top: 12px;
   color: var(--primary);
   font-weight: 600;
   text-decoration: none;
 }
 
-.day-popover-link:hover {
+.day-popover-open:hover {
   text-decoration: underline;
 }
 

@@ -6,11 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { askLLMForJSON, llmConfig, llmConfigured, LLMNotConfiguredError } from './llm.js';
+import { askLLM, askLLMForJSON, llmConfig, llmConfigured, LLMNotConfiguredError, serverProviders } from './llm.js';
 import {
   canvasConfig,
   canvasConfigured,
   CanvasNotConfiguredError,
+  getGrades,
   getUpcomingAssignments,
 } from './canvas.js';
 import { databaseConfigured, DatabaseNotConfiguredError, getDb } from './db.js';
@@ -20,6 +21,7 @@ import { databaseConfigured, DatabaseNotConfiguredError, getDb } from './db.js';
 import {
   checkPassword,
   createSession,
+  deleteOtherSessions,
   deleteSession,
   hashPassword,
   HttpError,
@@ -182,6 +184,13 @@ app.get(
   }),
 );
 
+app.get(
+  '/api/grades',
+  route(async (req, res) => {
+    res.json(await getGrades(canvasConfig(req)));
+  }),
+);
+
 // ---- Accounts ----
 
 app.post(
@@ -260,6 +269,27 @@ app.get(
   }),
 );
 
+// Settings › Account. Needs the current password; other devices are signed out afterwards.
+app.post(
+  '/api/auth/change-password',
+  authLimit,
+  route(async (req, res) => {
+    const user = await requireUser(req);
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      throw new HttpError(400, 'Your current password is incorrect');
+    }
+    const newPassword = checkPassword(req.body?.newPassword);
+    if (newPassword === currentPassword) throw new HttpError(400, 'Choose a password different from your current one');
+    const db = await getDb();
+    await db
+      .collection('users')
+      .updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(newPassword), passwordChangedAt: new Date() } });
+    await deleteOtherSessions(req, user._id);
+    res.status(204).end();
+  }),
+);
+
 // ---- Cloud notes (one document per note in the "notes" collection) ----
 
 const MAX_NOTES = 2000;
@@ -322,13 +352,26 @@ app.put(
   }),
 );
 
+// Settings › Test Connection: one tiny request to the picked provider and model.
+app.post(
+  '/api/llm/test',
+  aiLimit,
+  route(async (req, res) => {
+    await askLLM('Reply with the single word OK.', 'Connection test', { maxTokens: 16, config: llmConfig(req, { strict: true }) });
+    res.json({ ok: true });
+  }),
+);
+
 app.get('/api/health', (req, res) => {
   const llm = llmConfig(req);
   res.json({
     ok: true,
     provider: llm.provider,
     ai: llmConfigured(llm),
+    providers: serverProviders(),
     canvas: canvasConfigured(canvasConfig(req)),
+    // The .env Canvas address (not the token), so the Account page can show what is in use.
+    canvasBaseUrl: process.env.CANVAS_BASE_URL || '',
     database: databaseConfigured(),
   });
 });

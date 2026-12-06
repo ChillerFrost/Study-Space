@@ -15,6 +15,7 @@ export const SPARK_MODELS = [
 ];
 
 // AC-11.3 model choices, then the school's DGX Spark models, then Custom.
+// The Model dropdown only lists the options whose provider is available (availableModelOptions).
 export const MODEL_OPTIONS = [
   { id: 'openai:gpt-4o', label: 'OpenAI — GPT-4o', name: 'GPT-4o', provider: 'openai', model: 'gpt-4o' },
   {
@@ -38,14 +39,7 @@ export const MODEL_OPTIONS = [
     provider: 'spark',
     model,
   })),
-  { id: 'custom', label: 'Custom (enter model name manually)', name: 'Custom model', provider: null, model: '' },
 ];
-
-export const PROVIDER_KEY_FIELDS = {
-  openai: 'openaiApiKey',
-  anthropic: 'anthropicApiKey',
-  spark: 'sparkApiKey',
-};
 
 const PROVIDER_MODEL_FIELDS = {
   openai: 'openaiModel',
@@ -60,12 +54,16 @@ export const QUIZ_FORMAT_DEFAULTS = {
   flashcards: ['flashcards'],
 };
 
+export const QUESTION_COUNTS = [5, 6, 10, 15, 20];
+
 export const EMPTY_SETTINGS = {
   // LLM connection
-  llmModelOption: 'openai:gpt-4o',
-  customModel: '',
+  // '' until a model is available; the Settings page then picks the first available one.
+  // Custom models are picked as 'custom:<id>'.
+  llmModelOption: '',
+  // [{ id, model, baseUrl, apiKey }] added on the Settings page.
+  customModels: [],
   customInstructions: '',
-  sparkApiKey: '',
   sparkModel: '',
   openaiApiKey: '',
   openaiModel: '',
@@ -83,36 +81,110 @@ export const EMPTY_SETTINGS = {
 };
 
 const CHOICES = {
-  llmModelOption: MODEL_OPTIONS.map((option) => option.id),
   appearance: ['light', 'dark', 'system'],
   defaultQuizFormat: Object.keys(QUIZ_FORMAT_DEFAULTS),
-  questionsPerQuiz: [5, 6, 10, 15, 20],
+  questionsPerQuiz: QUESTION_COUNTS,
 };
 
-// Custom model IDs: claude-* goes to Anthropic, Spark model names to the Spark gateway,
-// anything else to an OpenAI-compatible endpoint.
-export function providerForModel(optionId, customModel = '') {
-  const option = MODEL_OPTIONS.find((item) => item.id === optionId);
-  if (option?.provider) return option.provider;
-  const id = customModel.trim().toLowerCase();
-  if (id.startsWith('claude')) return 'anthropic';
-  if (SPARK_MODELS.includes(id)) return 'spark';
-  return 'openai';
-}
-
-export function modelForSettings(settings) {
-  const option = MODEL_OPTIONS.find((item) => item.id === settings.llmModelOption);
-  return option?.provider ? option.model : settings.customModel.trim();
-}
-
-export function modelLabel(settings) {
-  const option = MODEL_OPTIONS.find((item) => item.id === settings.llmModelOption);
-  return option?.provider ? option.name : settings.customModel.trim() || 'Custom model';
-}
+const CUSTOM_PREFIX = 'custom:';
 
 // AC-11.7: a key is usable when it is at least 8 visible ASCII characters with no spaces.
 export function isUsableKey(key) {
   return /^[\x21-\x7E]{8,}$/.test(key.trim());
+}
+
+export function isHttpUrl(value) {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+// Where a custom model is served from, for display: "api.example.com/v1".
+export function customModelSource(baseUrl) {
+  try {
+    const url = new URL(baseUrl);
+    return `${url.host}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return baseUrl;
+  }
+}
+
+export function newCustomModel({ model, baseUrl, apiKey }) {
+  const id = window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return { id, model: model.trim(), baseUrl: baseUrl.trim(), apiKey: apiKey.trim() };
+}
+
+function cleanCustomModels(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item) =>
+      item &&
+      typeof item.id === 'string' &&
+      typeof item.model === 'string' &&
+      item.model.trim() &&
+      typeof item.baseUrl === 'string' &&
+      isHttpUrl(item.baseUrl) &&
+      typeof (item.apiKey ?? '') === 'string',
+  ).map(({ id, model, baseUrl, apiKey }) => ({ id, model, baseUrl, apiKey: apiKey ?? '' }));
+}
+
+function selectedCustomModel(settings) {
+  if (!settings.llmModelOption?.startsWith(CUSTOM_PREFIX)) return null;
+  const id = settings.llmModelOption.slice(CUSTOM_PREFIX.length);
+  return settings.customModels.find((item) => item.id === id) ?? null;
+}
+
+// The provider for a Model dropdown choice, or null when none is picked.
+export function providerForModel(optionId) {
+  if (optionId?.startsWith(CUSTOM_PREFIX)) return 'custom';
+  return MODEL_OPTIONS.find((item) => item.id === optionId)?.provider ?? null;
+}
+
+export function modelForSettings(settings) {
+  const custom = selectedCustomModel(settings);
+  if (custom) return custom.model;
+  return MODEL_OPTIONS.find((item) => item.id === settings.llmModelOption)?.model ?? '';
+}
+
+export function modelLabel(settings) {
+  const custom = selectedCustomModel(settings);
+  if (custom) return custom.model;
+  return MODEL_OPTIONS.find((item) => item.id === settings.llmModelOption)?.name ?? 'No model';
+}
+
+// Which built-in providers can be used: a key entered on the Settings page, or one the server has
+// in .env (`serverProviders`, from /api/health).
+export function availableProviders(settings, serverProviders = {}) {
+  return {
+    spark: Boolean(serverProviders.spark),
+    openai: isUsableKey(settings.openaiApiKey) || Boolean(serverProviders.openai),
+    anthropic: isUsableKey(settings.anthropicApiKey) || Boolean(serverProviders.anthropic),
+  };
+}
+
+// The Model dropdown: built-in models whose provider is available, then every added custom model.
+export function availableModelOptions(settings, serverProviders) {
+  const available = availableProviders(settings, serverProviders);
+  return [
+    ...MODEL_OPTIONS.filter((option) => available[option.provider]),
+    ...settings.customModels.map((item) => ({
+      id: `${CUSTOM_PREFIX}${item.id}`,
+      label: `Custom — ${item.model} (${customModelSource(item.baseUrl)})`,
+      name: item.model,
+      provider: 'custom',
+      model: item.model,
+    })),
+  ];
+}
+
+// The picked option if it is still available, else the first available one ('' when none is).
+export function resolveModelOption(settings, serverProviders) {
+  const options = availableModelOptions(settings, serverProviders);
+  if (options.some((option) => option.id === settings.llmModelOption)) return settings.llmModelOption;
+  return options[0]?.id ?? '';
 }
 
 export function loadSettings() {
@@ -121,9 +193,23 @@ export function loadSettings() {
     const settings = { ...EMPTY_SETTINGS };
     for (const [key, fallback] of Object.entries(EMPTY_SETTINGS)) {
       const value = parsed?.[key];
-      if (typeof value !== typeof fallback) continue;
+      if (Array.isArray(fallback) || typeof value !== typeof fallback) continue;
       if (CHOICES[key] && !CHOICES[key].includes(value)) continue;
       settings[key] = value;
+    }
+    settings.customModels = cleanCustomModels(parsed?.customModels);
+    // Settings saved before custom models were a list held one custom model in separate fields.
+    if (
+      settings.customModels.length === 0 &&
+      typeof parsed?.customBaseUrl === 'string' &&
+      isHttpUrl(parsed.customBaseUrl) &&
+      typeof parsed?.customModel === 'string' &&
+      parsed.customModel.trim()
+    ) {
+      settings.customModels = [
+        { id: 'legacy', model: parsed.customModel.trim(), baseUrl: parsed.customBaseUrl.trim(), apiKey: String(parsed.customApiKey ?? '') },
+      ];
+      if (parsed.llmModelOption === 'custom') settings.llmModelOption = `${CUSTOM_PREFIX}legacy`;
     }
     return settings;
   } catch {
@@ -131,23 +217,31 @@ export function loadSettings() {
   }
 }
 
-// Returns false when the browser refuses the write.
+// Returns false when the browser refuses the write. `detail` goes out with the change event
+// ({ cleared: true } when everything was removed).
 // The selected model is also written to its provider's model field, which the server reads.
-export function saveSettings(settings) {
+export function saveSettings(settings, detail = {}) {
   try {
     const next = {};
     for (const [key, fallback] of Object.entries(EMPTY_SETTINGS)) {
       const value = settings[key] ?? fallback;
       next[key] = typeof value === 'string' && key !== 'customInstructions' ? value.trim() : value;
     }
-    const provider = providerForModel(next.llmModelOption, next.customModel);
-    next[PROVIDER_MODEL_FIELDS[provider]] = modelForSettings(next);
+    next.customModels = cleanCustomModels(next.customModels);
+    const provider = providerForModel(next.llmModelOption);
+    if (PROVIDER_MODEL_FIELDS[provider]) next[PROVIDER_MODEL_FIELDS[provider]] = modelForSettings(next);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+    window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT, { detail }));
     return true;
   } catch {
     return false;
   }
+}
+
+// Saves some fields right away, keeping everything else as stored. Used for choices that take
+// effect immediately (appearance, study defaults, the custom model list).
+export function saveSettingsFields(fields) {
+  return saveSettings({ ...loadSettings(), ...fields });
 }
 
 // AC-11.9: removes everything stored under studyspace.settings.v1.
@@ -157,17 +251,27 @@ export function clearSettings() {
   } catch {
     // Storage blocked: nothing was stored, so there is nothing to clear.
   }
-  window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT, { detail: { cleared: true } }));
 }
 
-// True when the selected provider has a key saved in this browser.
+// True when a model is picked and this browser has what its provider needs (a key, or an added
+// custom model). Spark, and providers keyed in .env, need nothing from the browser.
 export function hasSavedApiKey(settings = loadSettings()) {
-  const provider = providerForModel(settings.llmModelOption, settings.customModel);
-  return isUsableKey(settings[PROVIDER_KEY_FIELDS[provider]]);
+  switch (providerForModel(settings.llmModelOption)) {
+    case 'openai':
+      return isUsableKey(settings.openaiApiKey);
+    case 'anthropic':
+      return isUsableKey(settings.anthropicApiKey);
+    case 'custom':
+      return selectedCustomModel(settings) !== null;
+    case 'spark':
+      return true;
+    default:
+      return false;
+  }
 }
 
 const HEADERS = {
-  sparkApiKey: 'X-Spark-Api-Key',
   sparkModel: 'X-Spark-Model',
   openaiApiKey: 'X-OpenAI-Api-Key',
   openaiModel: 'X-OpenAI-Model',
@@ -181,13 +285,26 @@ const ASCII_HEADER = /^[\x20-\x7E]+$/;
 
 // Builds request headers. Called at the moment a request is sent (AC-11.6), so keys are only
 // read from storage then. Pass `settings` to send unsaved form values (Test Connection).
-// X-LLM-Provider tells the server which provider the student picked.
+// X-LLM-Provider tells the server which provider the student picked; a picked custom model also
+// sends its URL, key and model name.
 export function settingsHeaders(settings = loadSettings()) {
+  const values = { ...settings };
+  const custom = selectedCustomModel(settings);
+  const fields = { ...HEADERS };
+  if (custom) {
+    Object.assign(values, { customBaseUrl: custom.baseUrl, customApiKey: custom.apiKey, customModel: custom.model });
+    Object.assign(fields, {
+      customBaseUrl: 'X-Custom-Base-Url',
+      customApiKey: 'X-Custom-Api-Key',
+      customModel: 'X-Custom-Model',
+    });
+  }
   const headers = {};
-  for (const [key, name] of Object.entries(HEADERS)) {
-    const value = String(settings[key] ?? '').trim();
+  for (const [key, name] of Object.entries(fields)) {
+    const value = String(values[key] ?? '').trim();
     if (value && ASCII_HEADER.test(value)) headers[name] = value;
   }
-  headers['X-LLM-Provider'] = providerForModel(settings.llmModelOption, settings.customModel);
+  const provider = providerForModel(settings.llmModelOption);
+  if (provider) headers['X-LLM-Provider'] = provider;
   return headers;
 }

@@ -27,13 +27,25 @@ export class TimeoutError extends Error {
   }
 }
 
-// Resolves to { ai, canvas, database } booleans. All false if the server isn't running.
+// Resolves to { ai, canvas, database } booleans, plus `providers`: which AI providers the
+// server's .env sets up ({ spark, openai, anthropic }), and `canvasBaseUrl`, the .env Canvas
+// address ('' when unset). All false/empty if the server isn't running.
 export async function fetchConnectionStatus() {
   try {
-    const { ai, canvas, database } = await apiRequest('/health');
-    return { ai: Boolean(ai), canvas: Boolean(canvas), database: Boolean(database) };
+    const { ai, canvas, database, providers, canvasBaseUrl } = await apiRequest('/health');
+    return {
+      ai: Boolean(ai),
+      canvas: Boolean(canvas),
+      database: Boolean(database),
+      providers: {
+        spark: Boolean(providers?.spark),
+        openai: Boolean(providers?.openai),
+        anthropic: Boolean(providers?.anthropic),
+      },
+      canvasBaseUrl: typeof canvasBaseUrl === 'string' ? canvasBaseUrl : '',
+    };
   } catch {
-    return { ai: false, canvas: false, database: false };
+    return { ai: false, canvas: false, database: false, providers: {}, canvasBaseUrl: '' };
   }
 }
 

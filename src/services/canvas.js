@@ -4,8 +4,9 @@ import { apiRequest, NotConnectedError } from './api.js';
 
 export { NotConnectedError as CanvasNotConnectedError };
 
-// Resolves to [{ id, courseCode, courseName, title, dueAt, dueDate: 'YYYY-MM-DD', url }].
-// url is the assignment's page in Canvas.
+// Resolves to [{ id, courseCode, courseName, title, dueAt, dueDate: 'YYYY-MM-DD', url,
+// pointsPossible, submitted, missing, excused, score, description }].
+// url is the assignment's page in Canvas; description is a short plain-text preview.
 export async function fetchAssignments() {
   const assignments = await apiRequest('/assignments');
   return assignments.map(({ dueAt, ...rest }) => {
@@ -18,4 +19,10 @@ export async function fetchAssignments() {
     ].join('-');
     return { ...rest, dueAt, dueDate };
   });
+}
+
+// Resolves to [{ id, courseCode, courseName, term, termEndAt, state: 'active' | 'completed',
+// score (percent or null), letter (school letter grade or null) }].
+export async function fetchGrades() {
+  return apiRequest('/grades');
 }

@@ -19,8 +19,9 @@ const SIDEBAR_CLEAR_TOP = 150; // no sidebar stars over the logo and WORKSPACE l
 // Colours sampled from the two background designs.
 const STYLES = {
   light: {
-    colors: ['#f2869c', '#b27be8', '#5fd0e6', '#f6b357', '#8ea2f0'],
-    center: '#fff8ef',
+    // Blues and greens to match the light theme's calm sky.
+    colors: ['#4f9cc4', '#45a88c', '#6f8fd6', '#5bb6b0', '#7fb37a'],
+    center: '#f1f7f5',
     glow: 0,
     pixel: 3, // one "pixel" of the pixel art, in CSS px
     // Stars per 100,000 px², by kind, and each kind's arm length / thick waist (in pixels).
@@ -30,7 +31,7 @@ const STYLES = {
   },
   dark: {
     colors: ['#ff6fd0', '#67e8f9', '#c7b8ff', '#8b6cff', '#7d8cff'],
-    center: '#ffffff',
+    center: '#efecfb',
     glow: 10,
     pixel: 2,
     density: { large: 0.5, medium: 0.9, small: 0, dot: 7.5 },

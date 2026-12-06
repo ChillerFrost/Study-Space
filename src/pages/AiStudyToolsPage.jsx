@@ -13,11 +13,20 @@ import {
   generateSummary,
 } from '../services/studyGenerator.js';
 import {
+  QUESTION_COUNTS,
   QUIZ_FORMAT_DEFAULTS,
   SETTINGS_CHANGED_EVENT,
   hasSavedApiKey,
   loadSettings,
+  saveSettingsFields,
 } from '../lib/settings.js';
+
+const QUIZ_FORMAT_OPTIONS = [
+  { id: 'mixed', label: 'Multiple Choice + True/False' },
+  { id: 'multiple-choice', label: 'Multiple Choice' },
+  { id: 'true-false', label: 'True / False' },
+  { id: 'flashcards', label: 'Flashcards' },
+];
 
 const STUDY_FORMATS = [
   { id: 'multiple-choice', label: 'Multiple Choice' },
@@ -26,7 +35,7 @@ const STUDY_FORMATS = [
 ];
 
 // Flashcards are always a six-card deck (Figma). Question counts come from
-// Settings › Study defaults › Questions per quiz (default 6 = 4 MC + 2 T/F).
+// Study defaults › Questions per quiz (default 6 = 4 MC + 2 T/F).
 const FLASHCARD_COUNT = 6;
 
 function formatCounts(formats, questionsPerQuiz) {
@@ -45,6 +54,7 @@ function formatCounts(formats, questionsPerQuiz) {
 function studyDefaults() {
   const settings = loadSettings();
   return {
+    defaultQuizFormat: settings.defaultQuizFormat,
     formats: QUIZ_FORMAT_DEFAULTS[settings.defaultQuizFormat],
     questionsPerQuiz: settings.questionsPerQuiz,
   };
@@ -118,6 +128,8 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
   const [notes, setNotes] = useState('');
   const [formats, setFormats] = useState(() => studyDefaults().formats);
   const [questionsPerQuiz, setQuestionsPerQuiz] = useState(() => studyDefaults().questionsPerQuiz);
+  const [defaultQuizFormat, setDefaultQuizFormat] = useState(() => studyDefaults().defaultQuizFormat);
+  const [defaultsError, setDefaultsError] = useState('');
   const [result, setResult] = useState(IDLE);
   const [view, setView] = useState('setup');
   const [sessionCrumb, setSessionCrumb] = useState('Generated quiz');
@@ -130,11 +142,14 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
     requestRef.current = null;
   };
 
-  // New or cleared settings: apply the study defaults and drop any old result (AC-11.9).
+  // Cleared settings: back to the default study setup, dropping any old result (AC-11.9).
+  // Other saves (theme, keys, ...) leave the current quiz alone.
   useEffect(() => {
-    const onSettingsChanged = () => {
+    const onSettingsChanged = (event) => {
+      if (!event.detail?.cleared) return;
       cancelRequest();
       const defaults = studyDefaults();
+      setDefaultQuizFormat(defaults.defaultQuizFormat);
       setFormats(defaults.formats);
       setQuestionsPerQuiz(defaults.questionsPerQuiz);
       setResult(IDLE);
@@ -146,6 +161,18 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
       cancelRequest();
     };
   }, []);
+
+  // Study defaults are saved as soon as they change and applied to the quiz setup right away.
+  const changeDefaultFormat = (format) => {
+    setDefaultQuizFormat(format);
+    setFormats(QUIZ_FORMAT_DEFAULTS[format]);
+    setDefaultsError(saveSettingsFields({ defaultQuizFormat: format }) ? '' : 'Could not save this default.');
+  };
+
+  const changeQuestionCount = (count) => {
+    setQuestionsPerQuiz(count);
+    setDefaultsError(saveSettingsFields({ questionsPerQuiz: count }) ? '' : 'Could not save this default.');
+  };
 
   const noteCharacters = notes.replace(/\s/g, '').length;
   const hasNotes = noteCharacters >= MIN_NOTE_CHARACTERS;
@@ -358,6 +385,7 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
           </section>
           {resultBanner('summary')}
 
+          <div className="ai-quiz-row">
           <section className="panel ai-quiz-panel" aria-labelledby="ai-quiz-title">
             <h2 className="section-title" id="ai-quiz-title">
               03&nbsp; Quiz &amp; study format
@@ -398,6 +426,59 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
               {progress('quiz') ?? (!canQuiz && quizHint && <span className="caption">{quizHint}</span>)}
             </div>
           </section>
+
+          <section className="panel ai-defaults-panel" aria-labelledby="ai-defaults-title">
+            <h2 className="section-title" id="ai-defaults-title">
+              Study defaults
+            </h2>
+            <p className="caption">Used for every new study session. Saved right away.</p>
+            <label className="settings-label" htmlFor="ai-default-format">
+              Default quiz format
+            </label>
+            <div className="settings-select-wrap">
+              <select
+                id="ai-default-format"
+                className="settings-input settings-select"
+                value={defaultQuizFormat}
+                onChange={(event) => changeDefaultFormat(event.target.value)}
+              >
+                {QUIZ_FORMAT_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <svg className="settings-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+            <label className="settings-label" htmlFor="ai-question-count">
+              Questions per quiz
+            </label>
+            <div className="settings-select-wrap">
+              <select
+                id="ai-question-count"
+                className="settings-input settings-select"
+                value={questionsPerQuiz}
+                onChange={(event) => changeQuestionCount(Number(event.target.value))}
+              >
+                {QUESTION_COUNTS.map((count) => (
+                  <option key={count} value={count}>
+                    {count}
+                  </option>
+                ))}
+              </select>
+              <svg className="settings-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+            {defaultsError && (
+              <p className="settings-hint is-error" role="alert">
+                {defaultsError}
+              </p>
+            )}
+          </section>
+          </div>
           {resultBanner('quiz')}
 
           <AstronautQuotes />
