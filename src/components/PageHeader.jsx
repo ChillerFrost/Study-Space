@@ -5,7 +5,7 @@ export default function PageHeader({ title, description, tag }) {
         <h1 className="page-title">{title}</h1>
         <p className="page-description">{description}</p>
       </div>
-      <div className="page-tag">{tag}</div>
+      {tag && <div className="page-tag">{tag}</div>}
     </div>
   );
 }

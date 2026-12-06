@@ -449,7 +449,6 @@ export default function NotesPage() {
       <PageHeader
         title="Notes"
         description="A dedicated space to collect and organize your course notes."
-        tag="US-06 / AC-04"
       />
 
       <div

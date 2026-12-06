@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchConnectionStatus } from '../services/api.js';
 import { useSession } from '../lib/session.js';
 import { SETTINGS_CHANGED_EVENT } from '../lib/settings.js';
+import logo from '../assets/studyspace-wordmark.png';
+import StarField from './StarField.jsx';
 
 function connectionCaption(status) {
   if (!status) return 'Checking connections...';
@@ -32,12 +34,71 @@ function saveCaption(session) {
 
 const SETTINGS = SECTIONS.find((section) => section.id === 'settings');
 
-function GearIcon() {
+// Nav buttons "float in space": the cursor nudges them the way it is moving, a spring pulls
+// them back, and the nudge is capped so they never leave the sidebar.
+// Physics for the floating nav buttons. Each button has its own springy "push" that runs on top of
+// its CSS bob (`translate`), so the bob never stops and neighbours keep moving on their own.
+const PUSH_LIMIT = { x: 12, y: 8 }; // furthest a button can be pushed, in px
+const IMPULSE = 7; // how much cursor movement (px) turns into speed (px/s)
+const MAX_SPEED = 240; // caps one fast swipe, in px/s
+const STIFFNESS = 110; // pull back to the resting spot
+const FRICTION = 11; // low enough to wobble a little before settling
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+const clampSpeed = (value) => Math.max(-MAX_SPEED, Math.min(MAX_SPEED, value));
+
+// Soft limit: the push eases toward the limit instead of hitting a wall, so fast swipes stay smooth.
+const soften = (value, limit) => limit * Math.tanh(value / limit);
+
+function FloatingNavItem({ className, children, ...props }) {
+  const ref = useRef(null);
+  const motion = useRef({ x: 0, y: 0, vx: 0, vy: 0, frame: 0, last: 0 });
+
+  useEffect(() => {
+    const m = motion.current;
+    return () => {
+      cancelAnimationFrame(m.frame);
+      m.frame = 0;
+    };
+  }, []);
+
+  const step = (now) => {
+    const m = motion.current;
+    // Time-based, so it moves the same on 60 Hz and 120 Hz screens; long gaps don't jump.
+    const dt = Math.min(0.032, (now - (m.last || now)) / 1000 || 1 / 60);
+    m.last = now;
+    m.vx += (-STIFFNESS * m.x - FRICTION * m.vx) * dt;
+    m.vy += (-STIFFNESS * m.y - FRICTION * m.vy) * dt;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+
+    const resting = Math.hypot(m.x, m.y) < 0.02 && Math.hypot(m.vx, m.vy) < 0.5;
+    if (resting) {
+      Object.assign(m, { x: 0, y: 0, vx: 0, vy: 0, frame: 0, last: 0 });
+      if (ref.current) ref.current.style.transform = '';
+      return;
+    }
+    const dx = soften(m.x, PUSH_LIMIT.x);
+    const dy = soften(m.y, PUSH_LIMIT.y);
+    if (ref.current) ref.current.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
+    m.frame = requestAnimationFrame(step);
+  };
+
+  const onPointerMove = (event) => {
+    if (event.pointerType !== 'mouse' || prefersReducedMotion()) return;
+    const m = motion.current;
+    m.vx = clampSpeed(m.vx + event.movementX * IMPULSE);
+    m.vy = clampSpeed(m.vy + event.movementY * IMPULSE);
+    if (!m.frame) m.frame = requestAnimationFrame(step);
+  };
+
   return (
-    <svg className="sidebar-gear" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-    </svg>
+    <a ref={ref} className={className} onPointerMove={onPointerMove} {...props}>
+      {children}
+    </a>
   );
 }
 
@@ -66,9 +127,10 @@ export default function Sidebar({ activeId }) {
 
   return (
     <aside className="sidebar">
+      <StarField variant="sidebar" />
       <div className="sidebar-brand">
-        <div className="sidebar-name">Studyspace</div>
-        <div className="sidebar-tagline">Your study workspace</div>
+        <img className="sidebar-logo" src={logo} alt="Studyspace" width="1147" height="209" />
+        <div className="sidebar-tagline">Your space to study</div>
       </div>
 
       <nav className="sidebar-nav" aria-label="Workspace">
@@ -76,31 +138,25 @@ export default function Sidebar({ activeId }) {
         {SECTIONS.filter((section) => !section.footer).map((section) => {
           const isActive = section.id === activeId;
           return (
-            <a
+            <FloatingNavItem
               key={section.id}
               href={section.hash}
               className={isActive ? ACTIVE_CLASSES : 'nav-item'}
               aria-current={isActive ? 'page' : undefined}
             >
               <span className="nav-item-label">{section.label}</span>
-              <span className="nav-item-route">{section.hash}</span>
-            </a>
+            </FloatingNavItem>
           );
         })}
       </nav>
 
-      {/* The Figma Notes frame shows only the divider and Settings here; other pages add text. */}
       <div className="sidebar-footer">
         <a
           href={SETTINGS.hash}
-          className={settingsActive ? `${ACTIVE_CLASSES} sidebar-settings` : 'nav-item sidebar-settings'}
+          className={settingsActive ? ACTIVE_CLASSES : 'nav-item'}
           aria-current={settingsActive ? 'page' : undefined}
         >
-          <span className="nav-item-label">
-            <GearIcon />
-            {SETTINGS.label}
-          </span>
-          <span className="nav-item-route">{SETTINGS.hash}</span>
+          <span className="nav-item-label">{SETTINGS.label}</span>
         </a>
         {settingsActive && (
           <div className="sidebar-footer-text">

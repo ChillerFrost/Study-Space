@@ -1,7 +1,4 @@
 export default function TopBar({ section, detail }) {
-  // The Figma Notes and AI Study Tools frames have no route label in the top bar; Canvas and Settings do.
-  const showRoute = section.id === 'canvas' || section.id === 'settings';
-
   return (
     <header className="topbar">
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -15,7 +12,6 @@ export default function TopBar({ section, detail }) {
           </>
         )}
       </nav>
-      {showRoute && <div className="topbar-route">Current route: {section.hash}</div>}
     </header>
   );
 }

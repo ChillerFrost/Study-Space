@@ -6,6 +6,7 @@ import AiStudyToolsPage from './pages/AiStudyToolsPage.jsx';
 import CanvasPage from './pages/CanvasPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import StarField from './components/StarField.jsx';
 import { SessionContext, loadSession, storeSession } from './lib/session.js';
 import { fetchCurrentUser, logout } from './services/auth.js';
 import { AuthError } from './services/api.js';
@@ -60,11 +61,19 @@ export default function App() {
 
   const sessionValue = useMemo(() => ({ session, setSession, signOut }), [session, setSession, signOut]);
 
-  if (!session) return <LoginPage onContinue={setSession} />;
+  if (!session) {
+    return (
+      <>
+        <StarField />
+        <LoginPage onContinue={setSession} />
+      </>
+    );
+  }
 
   // Every page stays mounted so drafts and selections survive navigation.
   return (
     <SessionContext.Provider value={sessionValue}>
+      <StarField />
       <div className="shell">
         <Sidebar activeId={section.id} />
         <div className="main">

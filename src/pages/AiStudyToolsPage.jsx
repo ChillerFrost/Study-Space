@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import AstronautQuotes from '../components/AstronautQuotes.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import QuizReady from '../components/study/QuizReady.jsx';
 import QuizSession from '../components/study/QuizSession.jsx';
@@ -399,14 +400,7 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
           </section>
           {resultBanner('quiz')}
 
-          <section className="ai-promo">
-            <div className="label ai-promo-label">ONE SET OF NOTES. MORE WAYS TO LEARN.</div>
-            <h2 className="ai-promo-title">Understand it. Then put it to the test.</h2>
-            <p className="ai-promo-copy">
-              Review a summary, practice questions, or study a six-card deck. Every result is built
-              from the notes on the left.
-            </p>
-          </section>
+          <AstronautQuotes />
         </div>
       </div>
     </>
