@@ -17,6 +17,14 @@ function dayLabel(dateKey, todayKey, tomorrowKey) {
   return parseDateKey(dateKey).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
+// The year a class belongs to: from its term name ("Fall 2025"), else when the term ended.
+function courseYear(course) {
+  const fromName = /\b(19|20)\d{2}\b/.exec(course.term ?? '');
+  if (fromName) return fromName[0];
+  const ended = course.termEndAt ? new Date(course.termEndAt) : null;
+  return ended && !Number.isNaN(ended.getTime()) ? String(ended.getFullYear()) : 'Other';
+}
+
 function formatGpa(value) {
   return value === null ? '—' : value.toFixed(2);
 }
@@ -93,6 +101,44 @@ function TodoItem({ assignment }) {
   );
 }
 
+// Only one year of classes is open at a time. `defaultKey` is open until the student picks one;
+// clicking the open section closes it.
+function useAccordion(defaultKey) {
+  const [chosen, setChosen] = useState(undefined);
+  const openKey = chosen === undefined ? defaultKey : chosen;
+  const toggle = (key) => setChosen(openKey === key ? null : key);
+  return [openKey, toggle];
+}
+
+function AccordionSection({ id, title, meta, open, onToggle, children }) {
+  return (
+    <div className={open ? 'accordion is-open' : 'accordion'}>
+      <h3 className="accordion-heading">
+        <button
+          type="button"
+          id={`${id}-button`}
+          className="accordion-button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={onToggle}
+        >
+          <span className="accordion-title">{title}</span>
+          <span className="caption">{meta}</span>
+        </button>
+      </h3>
+      {open && (
+        <div className="accordion-body" id={`${id}-body`} role="region" aria-labelledby={`${id}-button`}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function countLabel(count, noun, plural = `${noun}s`) {
+  return `${count} ${count === 1 ? noun : plural}`;
+}
+
 function TodoPanel({ status, assignments }) {
   const [showDone, setShowDone] = useState(false);
   const today = new Date();
@@ -121,6 +167,16 @@ function TodoPanel({ status, assignments }) {
     return { overdue: overdueList, upcomingDays: [...days], doneCount: done, todoCount: todo };
   }, [assignments, showDone]);
 
+  // Overdue first, then one section per day.
+  const groups = [
+    ...(overdue.length > 0 ? [{ key: 'overdue', title: 'Overdue', items: overdue }] : []),
+    ...upcomingDays.map(([dateKey, items]) => ({
+      key: dateKey,
+      title: dayLabel(dateKey, todayKey, tomorrowKey),
+      items,
+    })),
+  ];
+
   let subtitle = 'Loading assignments...';
   if (status === 'live') {
     subtitle = `${todoCount} upcoming to do${overdue.length ? ` · ${overdue.length} overdue` : ''}`;
@@ -146,29 +202,19 @@ function TodoPanel({ status, assignments }) {
       </div>
 
       <div className="todo-list">
-        {overdue.length > 0 && (
-          <div className="todo-group">
-            <h3 className="todo-group-title is-overdue">Overdue</h3>
+        {groups.map((group) => (
+          <div className="todo-group" key={group.key}>
+            <h3 className={group.key === 'overdue' ? 'todo-group-title is-overdue' : 'todo-group-title'}>
+              {group.title}
+            </h3>
             <ul className="todo-items">
-              {overdue.map((assignment) => (
-                <TodoItem key={assignment.id} assignment={assignment} />
-              ))}
-            </ul>
-          </div>
-        )}
-        {upcomingDays.map(([dateKey, items]) => (
-          <div className="todo-group" key={dateKey}>
-            <h3 className="todo-group-title">{dayLabel(dateKey, todayKey, tomorrowKey)}</h3>
-            <ul className="todo-items">
-              {items.map((assignment) => (
+              {group.items.map((assignment) => (
                 <TodoItem key={assignment.id} assignment={assignment} />
               ))}
             </ul>
           </div>
         ))}
-        {status === 'live' && overdue.length === 0 && upcomingDays.length === 0 && (
-          <p className="caption">Nothing left to do. Nice work!</p>
-        )}
+        {status === 'live' && groups.length === 0 && <p className="caption">Nothing left to do. Nice work!</p>}
       </div>
     </section>
   );
@@ -186,19 +232,29 @@ function ProgressPanel() {
     });
   };
 
-  // Current classes first, then past terms, newest first.
-  const terms = useMemo(() => {
-    const groups = new Map();
+  // Classes by year (newest first), then by term inside each year (current term first).
+  // [{ year, courses, terms: [[termName, courses]] }]
+  const years = useMemo(() => {
     const ordered = [...grades].sort((a, b) => {
       if (a.state !== b.state) return a.state === 'active' ? -1 : 1;
       return String(b.termEndAt ?? '').localeCompare(String(a.termEndAt ?? ''));
     });
+    const byYear = new Map();
     for (const course of ordered) {
+      const year = courseYear(course);
+      if (!byYear.has(year)) byYear.set(year, new Map());
+      const terms = byYear.get(year);
       const name = course.state === 'active' ? `Current · ${course.term ?? 'This term'}` : course.term ?? 'Past classes';
-      groups.set(name, [...(groups.get(name) ?? []), course]);
+      terms.set(name, [...(terms.get(name) ?? []), course]);
     }
-    return [...groups];
+    return [...byYear]
+      .sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : b.localeCompare(a)))
+      .map(([year, terms]) => ({ year, terms: [...terms], courses: [...terms.values()].flat() }));
   }, [grades]);
+
+  // The year with current classes starts open.
+  const defaultYear = years.find((group) => group.courses.some((course) => course.state === 'active'))?.year ?? years[0]?.year;
+  const [openYear, toggleYear] = useAccordion(defaultYear);
 
   const overall = computeGpa(grades, prefs);
   const current = computeGpa(grades.filter((course) => course.state === 'active'), prefs);
@@ -232,48 +288,64 @@ function ProgressPanel() {
       </div>
 
       <div className="gpa-courses">
-        {terms.map(([term, courses]) => (
-          <div key={term} className="gpa-term">
-            <h3 className="todo-group-title">{term}</h3>
-            <ul className="gpa-course-list">
-              {courses.map((course) => {
-                const grade = courseGrade(course);
-                const { credits, included } = coursePrefs(course, prefs);
-                return (
-                  <li key={course.id} className={included ? 'gpa-course' : 'gpa-course is-excluded'}>
-                    <input
-                      type="checkbox"
-                      checked={included}
-                      disabled={!grade}
-                      aria-label={`Count ${course.courseCode} in GPA`}
-                      onChange={() => updatePrefs(course.id, { included: !included })}
-                    />
-                    <span className="gpa-course-name" title={course.courseName}>
-                      <span className="gpa-course-code">{course.courseCode}</span>
-                      <span className="caption">{course.score === null ? 'No grade' : `${course.score.toFixed(1)}%`}</span>
-                    </span>
-                    <span className="gpa-course-letter">{grade?.letter ?? '—'}</span>
-                    <label className="gpa-course-credits">
-                      <input
-                        type="number"
-                        min="0"
-                        max="12"
-                        step="0.5"
-                        value={credits}
-                        aria-label={`${course.courseCode} credit hours`}
-                        onChange={(event) => {
-                          const value = Number(event.target.value);
-                          if (Number.isFinite(value) && value >= 0 && value <= 12) updatePrefs(course.id, { credits: value });
-                        }}
-                      />
-                      <span className="caption">cr</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        {years.map(({ year, terms, courses: yearCourses }) => {
+          const yearGpa = computeGpa(yearCourses, prefs);
+          return (
+            <AccordionSection
+              key={year}
+              id={`gpa-${year}`}
+              title={year}
+              meta={`${countLabel(yearCourses.length, 'class', 'classes')} · GPA ${formatGpa(yearGpa.gpa)}`}
+              open={openYear === year}
+              onToggle={() => toggleYear(year)}
+            >
+              <div className="gpa-year-body">
+                {terms.map(([term, courses]) => (
+                  <div key={term} className="gpa-term">
+                    <h3 className="todo-group-title">{term}</h3>
+                    <ul className="gpa-course-list">
+                      {courses.map((course) => {
+                        const grade = courseGrade(course);
+                        const { credits, included } = coursePrefs(course, prefs);
+                        return (
+                          <li key={course.id} className={included ? 'gpa-course' : 'gpa-course is-excluded'}>
+                            <input
+                              type="checkbox"
+                              checked={included}
+                              disabled={!grade}
+                              aria-label={`Count ${course.courseCode} in GPA`}
+                              onChange={() => updatePrefs(course.id, { included: !included })}
+                            />
+                            <span className="gpa-course-name" title={course.courseName}>
+                              <span className="gpa-course-code">{course.courseCode}</span>
+                              <span className="caption">{course.score === null ? 'No grade' : `${course.score.toFixed(1)}%`}</span>
+                            </span>
+                            <span className="gpa-course-letter">{grade?.letter ?? '—'}</span>
+                            <label className="gpa-course-credits">
+                              <input
+                                type="number"
+                                min="0"
+                                max="12"
+                                step="0.5"
+                                value={credits}
+                                aria-label={`${course.courseCode} credit hours`}
+                                onChange={(event) => {
+                                  const value = Number(event.target.value);
+                                  if (Number.isFinite(value) && value >= 0 && value <= 12) updatePrefs(course.id, { credits: value });
+                                }}
+                              />
+                              <span className="caption">cr</span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </AccordionSection>
+          );
+        })}
       </div>
       <p className="caption gpa-note">
         Canvas doesn&rsquo;t share credit hours, so each class counts as 3 until you change it. Current

@@ -15,6 +15,7 @@ import {
   getUpcomingAssignments,
 } from './canvas.js';
 import { databaseConfigured, DatabaseNotConfiguredError, getDb } from './db.js';
+import { canEditKeys, updateEnvKeys } from './envFile.js';
 // Password reset is disabled for now (see the commented-out routes below).
 // import { mailConfigured, mailMethod, MailNotConfiguredError } from './mail.js';
 // import { requestPasswordReset, resetPassword } from './passwordReset.js';
@@ -362,6 +363,20 @@ app.post(
   }),
 );
 
+// Settings › Server API keys: writes keys into .env. Only from the computer running the server.
+// Body: { OPENAI_API_KEY?, ANTHROPIC_API_KEY?, CUSTOM_LLM_BASE_URL?, CUSTOM_LLM_API_KEY? }, '' removes.
+app.put(
+  '/api/server-keys',
+  authLimit,
+  route(async (req, res) => {
+    if (!canEditKeys(req)) {
+      throw new HttpError(403, 'API keys can only be changed on the computer running the Study-Space server.');
+    }
+    await updateEnvKeys(req.body);
+    res.json({ ok: true, providers: serverProviders() });
+  }),
+);
+
 app.get('/api/health', (req, res) => {
   const llm = llmConfig(req);
   res.json({
@@ -369,6 +384,8 @@ app.get('/api/health', (req, res) => {
     provider: llm.provider,
     ai: llmConfigured(llm),
     providers: serverProviders(),
+    // Whether this browser may set API keys from Settings (see /api/server-keys).
+    keysEditable: canEditKeys(req),
     canvas: canvasConfigured(canvasConfig(req)),
     // The .env Canvas address (not the token), so the Account page can show what is in use.
     canvasBaseUrl: process.env.CANVAS_BASE_URL || '',

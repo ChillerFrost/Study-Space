@@ -28,11 +28,12 @@ export class TimeoutError extends Error {
 }
 
 // Resolves to { ai, canvas, database } booleans, plus `providers`: which AI providers the
-// server's .env sets up ({ spark, openai, anthropic }), and `canvasBaseUrl`, the .env Canvas
+// server's .env sets up ({ spark, openai, anthropic, customKeyBaseUrl }), `keysEditable` (whether
+// this browser may set keys from Settings), and `canvasBaseUrl`, the .env Canvas
 // address ('' when unset). All false/empty if the server isn't running.
 export async function fetchConnectionStatus() {
   try {
-    const { ai, canvas, database, providers, canvasBaseUrl } = await apiRequest('/health');
+    const { ai, canvas, database, providers, canvasBaseUrl, keysEditable } = await apiRequest('/health');
     return {
       ai: Boolean(ai),
       canvas: Boolean(canvas),
@@ -41,12 +42,21 @@ export async function fetchConnectionStatus() {
         spark: Boolean(providers?.spark),
         openai: Boolean(providers?.openai),
         anthropic: Boolean(providers?.anthropic),
+        customKeyBaseUrl: typeof providers?.customKeyBaseUrl === 'string' ? providers.customKeyBaseUrl : '',
       },
       canvasBaseUrl: typeof canvasBaseUrl === 'string' ? canvasBaseUrl : '',
+      keysEditable: Boolean(keysEditable),
     };
   } catch {
-    return { ai: false, canvas: false, database: false, providers: {}, canvasBaseUrl: '' };
+    return { ai: false, canvas: false, database: false, providers: {}, canvasBaseUrl: '', keysEditable: false };
   }
+}
+
+// Writes API keys into the server's .env (only allowed on the computer running the server).
+// `updates` is { OPENAI_API_KEY?, ANTHROPIC_API_KEY?, CUSTOM_LLM_BASE_URL?, CUSTOM_LLM_API_KEY? };
+// '' removes one. The keys are never sent back.
+export function saveServerKeys(updates) {
+  return apiRequest('/server-keys', { method: 'PUT', body: updates });
 }
 
 // `headers` adds to or replaces the saved-settings headers for this one request.

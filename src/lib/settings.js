@@ -1,6 +1,6 @@
 // Settings entered on the Settings page, kept in this browser under studyspace.settings.v1.
-// API keys are sent to the Study-Space server as request headers (read from storage only when a
-// request is made); blank fields use the server's .env.
+// No API keys are kept here: they live only in the server's .env. The browser sends which model
+// to use, and the Canvas address and token.
 const STORAGE_KEY = 'studyspace.settings.v1';
 export const SETTINGS_CHANGED_EVENT = 'studyspace:settings-changed';
 
@@ -61,13 +61,11 @@ export const EMPTY_SETTINGS = {
   // '' until a model is available; the Settings page then picks the first available one.
   // Custom models are picked as 'custom:<id>'.
   llmModelOption: '',
-  // [{ id, model, baseUrl, apiKey }] added on the Settings page.
+  // [{ id, model, baseUrl }] added on the Settings page. Keys come from .env (CUSTOM_LLM_*).
   customModels: [],
   customInstructions: '',
   sparkModel: '',
-  openaiApiKey: '',
   openaiModel: '',
-  anthropicApiKey: '',
   anthropicModel: '',
   // Canvas
   canvasBaseUrl: '',
@@ -88,11 +86,6 @@ const CHOICES = {
 
 const CUSTOM_PREFIX = 'custom:';
 
-// AC-11.7: a key is usable when it is at least 8 visible ASCII characters with no spaces.
-export function isUsableKey(key) {
-  return /^[\x21-\x7E]{8,}$/.test(key.trim());
-}
-
 export function isHttpUrl(value) {
   try {
     const url = new URL(value.trim());
@@ -112,9 +105,23 @@ export function customModelSource(baseUrl) {
   }
 }
 
-export function newCustomModel({ model, baseUrl, apiKey }) {
+export function newCustomModel({ model, baseUrl }) {
   const id = window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return { id, model: model.trim(), baseUrl: baseUrl.trim(), apiKey: apiKey.trim() };
+  return { id, model: model.trim(), baseUrl: baseUrl.trim() };
+}
+
+// True when the server's .env has a key for this custom model's URL (`customKeyBaseUrl` from
+// /api/health). Matches the server: same origin and path, ignoring a trailing slash.
+export function customModelHasServerKey(baseUrl, customKeyBaseUrl) {
+  if (!customKeyBaseUrl) return false;
+  try {
+    const a = new URL(baseUrl);
+    const b = new URL(customKeyBaseUrl);
+    const path = (url) => url.pathname.replace(/\/+$/, '');
+    return a.origin === b.origin && path(a) === path(b);
+  } catch {
+    return false;
+  }
 }
 
 function cleanCustomModels(value) {
@@ -126,9 +133,8 @@ function cleanCustomModels(value) {
       typeof item.model === 'string' &&
       item.model.trim() &&
       typeof item.baseUrl === 'string' &&
-      isHttpUrl(item.baseUrl) &&
-      typeof (item.apiKey ?? '') === 'string',
-  ).map(({ id, model, baseUrl, apiKey }) => ({ id, model, baseUrl, apiKey: apiKey ?? '' }));
+      isHttpUrl(item.baseUrl),
+  ).map(({ id, model, baseUrl }) => ({ id, model, baseUrl }));
 }
 
 function selectedCustomModel(settings) {
@@ -155,19 +161,19 @@ export function modelLabel(settings) {
   return MODEL_OPTIONS.find((item) => item.id === settings.llmModelOption)?.name ?? 'No model';
 }
 
-// Which built-in providers can be used: a key entered on the Settings page, or one the server has
-// in .env (`serverProviders`, from /api/health).
-export function availableProviders(settings, serverProviders = {}) {
+// Which built-in providers can be used: the ones the server's .env has keys for
+// (`serverProviders`, from /api/health).
+export function availableProviders(serverProviders = {}) {
   return {
     spark: Boolean(serverProviders.spark),
-    openai: isUsableKey(settings.openaiApiKey) || Boolean(serverProviders.openai),
-    anthropic: isUsableKey(settings.anthropicApiKey) || Boolean(serverProviders.anthropic),
+    openai: Boolean(serverProviders.openai),
+    anthropic: Boolean(serverProviders.anthropic),
   };
 }
 
 // The Model dropdown: built-in models whose provider is available, then every added custom model.
 export function availableModelOptions(settings, serverProviders) {
-  const available = availableProviders(settings, serverProviders);
+  const available = availableProviders(serverProviders);
   return [
     ...MODEL_OPTIONS.filter((option) => available[option.provider]),
     ...settings.customModels.map((item) => ({
@@ -207,13 +213,29 @@ export function loadSettings() {
       parsed.customModel.trim()
     ) {
       settings.customModels = [
-        { id: 'legacy', model: parsed.customModel.trim(), baseUrl: parsed.customBaseUrl.trim(), apiKey: String(parsed.customApiKey ?? '') },
+        { id: 'legacy', model: parsed.customModel.trim(), baseUrl: parsed.customBaseUrl.trim() },
       ];
       if (parsed.llmModelOption === 'custom') settings.llmModelOption = `${CUSTOM_PREFIX}legacy`;
     }
+    // API keys are no longer kept in the browser: remove any saved by an older version.
+    const hasOldKeys =
+      parsed &&
+      (LEGACY_KEY_FIELDS.some((key) => key in parsed) ||
+        (Array.isArray(parsed.customModels) && parsed.customModels.some((item) => item?.apiKey)));
+    if (hasOldKeys) writeSettings(settings);
     return settings;
   } catch {
     return { ...EMPTY_SETTINGS };
+  }
+}
+
+const LEGACY_KEY_FIELDS = ['openaiApiKey', 'anthropicApiKey', 'sparkApiKey', 'customApiKey', 'customBaseUrl', 'customModel'];
+
+function writeSettings(settings) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Storage blocked: nothing can be rewritten.
   }
 }
 
@@ -254,28 +276,17 @@ export function clearSettings() {
   window.dispatchEvent(new CustomEvent(SETTINGS_CHANGED_EVENT, { detail: { cleared: true } }));
 }
 
-// True when a model is picked and this browser has what its provider needs (a key, or an added
-// custom model). Spark, and providers keyed in .env, need nothing from the browser.
-export function hasSavedApiKey(settings = loadSettings()) {
-  switch (providerForModel(settings.llmModelOption)) {
-    case 'openai':
-      return isUsableKey(settings.openaiApiKey);
-    case 'anthropic':
-      return isUsableKey(settings.anthropicApiKey);
-    case 'custom':
-      return selectedCustomModel(settings) !== null;
-    case 'spark':
-      return true;
-    default:
-      return false;
-  }
+// True when a model is picked on the Settings page (a custom one must still exist). Keys are the
+// server's business.
+export function hasPickedModel(settings = loadSettings()) {
+  const provider = providerForModel(settings.llmModelOption);
+  if (provider === 'custom') return selectedCustomModel(settings) !== null;
+  return provider !== null;
 }
 
 const HEADERS = {
   sparkModel: 'X-Spark-Model',
-  openaiApiKey: 'X-OpenAI-Api-Key',
   openaiModel: 'X-OpenAI-Model',
-  anthropicApiKey: 'X-Anthropic-Api-Key',
   anthropicModel: 'X-Anthropic-Model',
   canvasBaseUrl: 'X-Canvas-Base-Url',
   canvasToken: 'X-Canvas-Token',
@@ -283,21 +294,16 @@ const HEADERS = {
 
 const ASCII_HEADER = /^[\x20-\x7E]+$/;
 
-// Builds request headers. Called at the moment a request is sent (AC-11.6), so keys are only
-// read from storage then. Pass `settings` to send unsaved form values (Test Connection).
+// Builds request headers. Pass `settings` to send unsaved form values (Test Connection).
 // X-LLM-Provider tells the server which provider the student picked; a picked custom model also
-// sends its URL, key and model name.
+// sends its URL and model name. No API keys are ever sent.
 export function settingsHeaders(settings = loadSettings()) {
   const values = { ...settings };
   const custom = selectedCustomModel(settings);
   const fields = { ...HEADERS };
   if (custom) {
-    Object.assign(values, { customBaseUrl: custom.baseUrl, customApiKey: custom.apiKey, customModel: custom.model });
-    Object.assign(fields, {
-      customBaseUrl: 'X-Custom-Base-Url',
-      customApiKey: 'X-Custom-Api-Key',
-      customModel: 'X-Custom-Model',
-    });
+    Object.assign(values, { customBaseUrl: custom.baseUrl, customModel: custom.model });
+    Object.assign(fields, { customBaseUrl: 'X-Custom-Base-Url', customModel: 'X-Custom-Model' });
   }
   const headers = {};
   for (const [key, name] of Object.entries(fields)) {

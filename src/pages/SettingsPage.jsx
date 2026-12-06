@@ -7,6 +7,7 @@ import {
   SETTINGS_CHANGED_EVENT,
   availableModelOptions,
   clearSettings,
+  customModelHasServerKey,
   customModelSource,
   isHttpUrl,
   loadSettings,
@@ -15,7 +16,7 @@ import {
   resolveModelOption,
   saveSettingsFields,
 } from '../lib/settings.js';
-import { fetchConnectionStatus } from '../services/api.js';
+import { fetchConnectionStatus, saveServerKeys } from '../services/api.js';
 import { testConnection } from '../services/studyGenerator.js';
 
 const INSTRUCTIONS_PLACEHOLDER =
@@ -31,11 +32,85 @@ const TEST_MESSAGES = {
 
 const TOAST_MS = 3000;
 const STORAGE_ERROR = 'Could not save. Browser storage is blocked or full.';
-const EMPTY_DRAFT = { baseUrl: '', apiKey: '', model: '' };
+const EMPTY_DRAFT = { baseUrl: '', model: '', apiKey: '' };
+
+// The providers whose keys live in the server's .env. `editable` ones can be set from Settings
+// (on the computer running the server); Spark is set up in .env by hand.
+const SERVER_KEYS = [
+  { id: 'openai', label: 'ChatGPT (OpenAI)', variable: 'OPENAI_API_KEY', editable: true, placeholder: 'sk-...' },
+  { id: 'anthropic', label: 'Claude (Anthropic)', variable: 'ANTHROPIC_API_KEY', editable: true, placeholder: 'sk-ant-...' },
+  { id: 'spark', label: 'DGX Spark', variable: 'LLM_BASE_URL', editable: false },
+];
+
+// One provider's key: its status, and (when allowed) a write-only field that saves into .env.
+// The saved key is never shown or sent back to the browser.
+function ServerKeyRow({ item, ready, checking, editable, onSave }) {
+  const [value, setValue] = useState('');
+  const [sync, setSync] = useState(0);
+  const [state, setState] = useState({ status: 'idle', message: '' });
+  const busy = state.status === 'saving';
+
+  const submit = async (next) => {
+    setState({ status: 'saving', message: next ? 'Saving to .env...' : 'Removing from .env...' });
+    try {
+      await onSave({ [item.variable]: next });
+      setValue('');
+      setSync((key) => key + 1);
+      setState({ status: 'done', message: next ? 'Saved to .env.' : 'Removed from .env.' });
+    } catch (error) {
+      setState({ status: 'error', message: error.message || 'Could not save the key.' });
+    }
+  };
+
+  let status = 'Checking...';
+  if (!checking) status = ready ? 'Ready · in .env' : `Not set · ${item.variable}`;
+
+  return (
+    <li className={ready ? 'server-key is-ready' : 'server-key'}>
+      <div className="server-key-header">
+        <span>{item.label}</span>
+        <span className="caption">{status}</span>
+      </div>
+      {item.editable && editable && (
+        <>
+          <SecretInput
+            id={`settings-key-${item.id}`}
+            label={`${item.label} API key`}
+            value=""
+            syncKey={sync}
+            placeholder={ready ? 'Enter a new key to replace it' : item.placeholder}
+            onChange={(text) => {
+              setValue(text);
+              if (!busy) setState({ status: 'idle', message: '' });
+            }}
+          />
+          <div className="server-key-actions">
+            <button
+              type="button"
+              className="settings-button"
+              disabled={busy || value.trim().length < 8}
+              onClick={() => submit(value.trim())}
+            >
+              Save Key
+            </button>
+            {ready && (
+              <button type="button" className="settings-button is-danger" disabled={busy} onClick={() => submit('')}>
+                Remove
+              </button>
+            )}
+            <span className={state.status === 'error' ? 'settings-hint is-error' : 'settings-hint'} role="status">
+              {state.message}
+            </span>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
 
 // The fields Save Settings writes. Appearance and Canvas belong to the Account page, and study
 // defaults to AI Study Tools, so a stale copy here never overwrites what they saved.
-const OWNED_FIELDS = ['llmModelOption', 'customModels', 'openaiApiKey', 'anthropicApiKey', 'customInstructions', 'autosaveNotes'];
+const OWNED_FIELDS = ['llmModelOption', 'customModels', 'customInstructions', 'autosaveNotes'];
 
 function Select({ id, value, onChange, children, className = '' }) {
   return (
@@ -52,16 +127,19 @@ function Select({ id, value, onChange, children, className = '' }) {
 
 export default function SettingsPage() {
   const [form, setForm] = useState(loadSettings);
-  const [syncKey, setSyncKey] = useState(0);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [draftSync, setDraftSync] = useState(0);
   const [draftError, setDraftError] = useState('');
+  const [adding, setAdding] = useState(false);
   const [testState, setTestState] = useState('idle');
   const [toast, setToast] = useState('');
   const [saveError, setSaveError] = useState('');
   const [aiOnline, setAiOnline] = useState(false);
   // Which providers the server's .env sets up; null until /api/health answers.
   const [serverProviders, setServerProviders] = useState(null);
+  // Whether this browser may write keys into .env (only on the computer running the server).
+  const [keysEditable, setKeysEditable] = useState(false);
+  const [statusVersion, setStatusVersion] = useState(0);
   const dialogRef = useRef(null);
   const toastTimer = useRef(null);
 
@@ -79,7 +157,6 @@ export default function SettingsPage() {
   // Load fresh values into the form (Cancel).
   const reload = () => {
     setForm(loadSettings());
-    setSyncKey((key) => key + 1);
     setTestState('idle');
   };
 
@@ -90,6 +167,7 @@ export default function SettingsPage() {
         if (cancelled) return;
         setAiOnline(status.ai);
         setServerProviders(status.providers);
+        setKeysEditable(status.keysEditable);
       });
     check();
     window.addEventListener(SETTINGS_CHANGED_EVENT, check);
@@ -97,7 +175,13 @@ export default function SettingsPage() {
       cancelled = true;
       window.removeEventListener(SETTINGS_CHANGED_EVENT, check);
     };
-  }, []);
+  }, [statusVersion]);
+
+  // Saves keys into .env, then re-reads which providers are ready.
+  const saveKeys = async (updates) => {
+    await saveServerKeys(updates);
+    setStatusVersion((version) => version + 1);
+  };
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
@@ -112,7 +196,7 @@ export default function SettingsPage() {
   const update = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }));
     setSaveError('');
-    if (['llmModelOption', 'openaiApiKey', 'anthropicApiKey'].includes(key)) setTestState('idle');
+    if (key === 'llmModelOption') setTestState('idle');
   };
 
   const showToast = (message) => {
@@ -132,13 +216,26 @@ export default function SettingsPage() {
     setDraftError('');
   };
 
-  const addCustomModel = () => {
-    if (!canAddModel) return;
+  const addCustomModel = async () => {
+    if (!canAddModel || adding) return;
     const baseUrl = draft.baseUrl.trim();
     const model = draft.model.trim();
+    const apiKey = draft.apiKey.trim();
     if (form.customModels.some((item) => item.baseUrl === baseUrl && item.model === model)) {
       setDraftError('That model from that URL is already added.');
       return;
+    }
+    // A key goes into .env as the custom model key, tied to this URL.
+    if (apiKey) {
+      setAdding(true);
+      try {
+        await saveKeys({ CUSTOM_LLM_BASE_URL: baseUrl, CUSTOM_LLM_API_KEY: apiKey });
+      } catch (error) {
+        setDraftError(error.message || 'Could not save the key to .env.');
+        return;
+      } finally {
+        setAdding(false);
+      }
     }
     const added = newCustomModel(draft);
     saveNow({ customModels: [...form.customModels, added] });
@@ -175,7 +272,6 @@ export default function SettingsPage() {
     clearSettings();
     dialogRef.current?.close();
     setForm({ ...EMPTY_SETTINGS });
-    setSyncKey((key) => key + 1);
     setTestState('idle');
     showToast('Settings cleared');
   };
@@ -193,18 +289,6 @@ export default function SettingsPage() {
         tag="PREFERENCES & AI"
       />
 
-      {/* AC-11.6 warning banner */}
-      <div className="settings-warning" role="note">
-        <p className="settings-warning-title">
-          <span aria-hidden="true">⚠️ </span>
-          Your API keys are stored in your browser&rsquo;s local storage. Do not use this on a shared or
-          public computer.
-        </p>
-        <p className="settings-warning-copy">
-          Use a personal key with spending limits. Your provider may charge for AI requests.
-        </p>
-      </div>
-
       <form className="settings-form" onSubmit={save} noValidate>
         <section className="panel settings-card settings-main" aria-labelledby="settings-llm-title">
           <div className="settings-card-header">
@@ -215,33 +299,30 @@ export default function SettingsPage() {
               {aiOnline ? 'AI TOOLS ONLINE' : 'AI TOOLS OFFLINE'}
             </span>
           </div>
-          <p className="settings-copy">Bring your own key to power quizzes and summaries.</p>
+          <p className="settings-copy">
+            API keys are kept only in the server&rsquo;s .env file. Choose from the models it has keys for.
+          </p>
 
           <div className="settings-card-columns">
             <div className="settings-card-column">
-              <label className="settings-label" htmlFor="settings-openai-key">
-                ChatGPT (OpenAI) API key
-              </label>
-              <SecretInput
-                id="settings-openai-key"
-                label="ChatGPT API key"
-                value={form.openaiApiKey}
-                syncKey={syncKey}
-                placeholder={serverProviders?.openai ? 'Uses the server .env key when blank' : 'sk-...'}
-                onChange={(value) => update('openaiApiKey', value)}
-              />
-
-              <label className="settings-label" htmlFor="settings-anthropic-key">
-                Claude (Anthropic) API key
-              </label>
-              <SecretInput
-                id="settings-anthropic-key"
-                label="Claude API key"
-                value={form.anthropicApiKey}
-                syncKey={syncKey}
-                placeholder={serverProviders?.anthropic ? 'Uses the server .env key when blank' : 'sk-ant-...'}
-                onChange={(value) => update('anthropicApiKey', value)}
-              />
+              <div className="settings-label">Server API keys</div>
+              <ul className="server-key-list" aria-label="API keys in the server .env">
+                {SERVER_KEYS.map((item) => (
+                  <ServerKeyRow
+                    key={item.id}
+                    item={item}
+                    ready={Boolean(serverProviders?.[item.id])}
+                    checking={serverProviders === null}
+                    editable={keysEditable}
+                    onSave={saveKeys}
+                  />
+                ))}
+              </ul>
+              <p className="settings-hint">
+                {keysEditable
+                  ? 'Keys are saved into the server’s .env file, never in this browser, and are never shown again.'
+                  : 'Keys can only be changed on the computer running the Study-Space server (in Settings there, or in .env).'}
+              </p>
 
               <div className="settings-divider" />
               <div className="settings-label-row">
@@ -257,7 +338,10 @@ export default function SettingsPage() {
                       <span className="custom-model-text">
                         <span className="custom-model-name">{item.model}</span>
                         <span className="caption">
-                          from {customModelSource(item.baseUrl)} · {item.apiKey ? 'key saved' : 'no key'}
+                          from {customModelSource(item.baseUrl)} ·{' '}
+                          {customModelHasServerKey(item.baseUrl, serverProviders?.customKeyBaseUrl)
+                            ? 'key from .env'
+                            : 'no key'}
                         </span>
                       </span>
                       <button
@@ -287,17 +371,21 @@ export default function SettingsPage() {
                   aria-invalid={draftUrlInvalid}
                   onChange={(event) => updateDraft('baseUrl', event.target.value)}
                 />
-                <label className="settings-label" htmlFor="settings-custom-key">
-                  API key
-                </label>
-                <SecretInput
-                  id="settings-custom-key"
-                  label="custom model API key"
-                  value={draft.apiKey}
-                  syncKey={draftSync}
-                  placeholder="Leave blank if the server doesn't need one"
-                  onChange={(value) => updateDraft('apiKey', value)}
-                />
+                {keysEditable && (
+                  <>
+                    <label className="settings-label" htmlFor="settings-custom-key">
+                      API key
+                    </label>
+                    <SecretInput
+                      id="settings-custom-key"
+                      label="custom model API key"
+                      value=""
+                      syncKey={draftSync}
+                      placeholder="Optional · saved to .env, replacing any other custom key"
+                      onChange={(value) => updateDraft('apiKey', value)}
+                    />
+                  </>
+                )}
                 <label className="settings-label" htmlFor="settings-custom-model">
                   Model name
                 </label>
@@ -317,14 +405,14 @@ export default function SettingsPage() {
                   }}
                 />
                 <div className="settings-test-row">
-                  <button type="button" className="settings-button" disabled={!canAddModel} onClick={addCustomModel}>
+                  <button type="button" className="settings-button" disabled={!canAddModel || adding} onClick={addCustomModel}>
                     Add Model
                   </button>
                   <span className={draftError || draftUrlInvalid ? 'settings-hint is-error' : 'settings-hint'} role="status">
                     {draftError ||
                       (draftUrlInvalid
                         ? 'Enter a full URL starting with https:// or http://.'
-                        : 'The base URL usually ends in /v1. Added models are saved right away.')}
+                        : 'The base URL usually ends in /v1. A model at CUSTOM_LLM_BASE_URL uses CUSTOM_LLM_API_KEY from .env.')}
                   </span>
                 </div>
               </div>
@@ -348,8 +436,8 @@ export default function SettingsPage() {
               </Select>
               <p className="settings-hint">
                 {modelOptions.length === 0
-                  ? 'Add a ChatGPT or Claude API key, or a custom model, to choose a model.'
-                  : 'Only models you have a key for, or have added, are listed.'}
+                  ? 'Add a key to the server .env, or add a custom model, to choose a model.'
+                  : 'Only models the server has keys for, and your custom models, are listed.'}
               </p>
 
               <div className="settings-label-row">
@@ -419,7 +507,7 @@ export default function SettingsPage() {
 
               <div className="settings-divider" />
               <div className="settings-label">Local data &amp; reset</div>
-              <p className="settings-hint">Remove your saved keys, custom models and preferences.</p>
+              <p className="settings-hint">Remove your custom models and preferences from this browser.</p>
               <div className="settings-test-row">
                 <button
                   type="button"
@@ -468,8 +556,8 @@ export default function SettingsPage() {
           Clear all settings?
         </h2>
         <p className="settings-copy">
-          This removes your saved API keys, custom models, model choice, custom instructions, Canvas
-          connection and preferences from this browser. Your notes and account are not affected.
+          This removes your custom models, model choice, custom instructions, Canvas connection and
+          preferences from this browser. Your notes and account are not affected.
         </p>
         <div className="settings-dialog-actions">
           <button type="button" className="settings-button" onClick={() => dialogRef.current?.close()}>

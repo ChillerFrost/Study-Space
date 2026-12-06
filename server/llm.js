@@ -1,6 +1,6 @@
 // The one function the rest of the server calls to talk to a model.
-// API keys and models come from the Settings page (sent as request headers)
-// and fall back to .env. The provider is the one picked on the Settings page (X-LLM-Provider),
+// API keys come only from .env; the browser never sends one. The Settings page picks the model
+// (sent as request headers), falling back to the .env model. The provider is the one picked on the Settings page (X-LLM-Provider),
 // else LLM_PROVIDER in .env: "spark" (default), "openai", "anthropic", or "custom".
 import 'dotenv/config';
 import { lookup } from 'node:dns/promises';
@@ -19,9 +19,10 @@ const header = (req, name) => req?.get?.(name)?.trim() || '';
 
 const PROVIDERS = ['spark', 'openai', 'anthropic', 'custom'];
 
-// Builds the model settings for one request. Header values win over .env values.
-// The Spark base URL is only read from .env. A custom base URL comes from the Settings page and
-// is checked by checkCustomBaseUrl before any request is sent to it.
+// Builds the model settings for one request. Keys and the Spark base URL are only read from .env;
+// the model can come from a header. A custom base URL comes from the Settings page and is checked
+// by checkCustomBaseUrl before any request is sent to it. It only gets CUSTOM_LLM_API_KEY when it
+// is the CUSTOM_LLM_BASE_URL from .env, so that key can't be sent to some other server.
 // A picked provider that isn't set up (e.g. a model saved before its key was removed) falls back
 // to the .env provider, unless `strict` (Test Connection, which must test the picked one).
 export function llmConfig(req, { strict = false } = {}) {
@@ -32,35 +33,50 @@ export function llmConfig(req, { strict = false } = {}) {
     provider: PROVIDERS.includes(picked) ? picked : fromEnv,
     spark: {
       baseURL: env.LLM_BASE_URL,
-      apiKey: header(req, 'x-spark-api-key') || env.LLM_API_KEY,
+      apiKey: env.LLM_API_KEY,
       model: header(req, 'x-spark-model') || env.LLM_MODEL,
     },
     openai: {
-      apiKey: header(req, 'x-openai-api-key') || env.OPENAI_API_KEY,
+      apiKey: env.OPENAI_API_KEY,
       model: header(req, 'x-openai-model') || env.OPENAI_MODEL,
     },
     anthropic: {
-      apiKey: header(req, 'x-anthropic-api-key') || env.ANTHROPIC_API_KEY,
+      apiKey: env.ANTHROPIC_API_KEY,
       model: header(req, 'x-anthropic-model') || env.ANTHROPIC_MODEL,
     },
     custom: {
       baseURL: header(req, 'x-custom-base-url'),
-      apiKey: header(req, 'x-custom-api-key'),
+      apiKey: '',
       model: header(req, 'x-custom-model'),
     },
   };
+  if (sameBaseUrl(config.custom.baseURL, env.CUSTOM_LLM_BASE_URL)) config.custom.apiKey = env.CUSTOM_LLM_API_KEY || '';
   if (!strict && config.provider !== fromEnv && !llmConfigured(config)) config.provider = fromEnv;
   return config;
 }
 
-// Which providers .env sets up on its own, so the Settings page can list their models even
-// when the student has not entered a key. The student picks the model, so only keys are needed.
+// Compares two base URLs, ignoring trailing slashes and letter case in the host.
+function sameBaseUrl(a, b) {
+  if (!a || !b) return false;
+  try {
+    const left = new URL(a);
+    const right = new URL(b);
+    const path = (url) => url.pathname.replace(/\/+$/, '');
+    return left.origin === right.origin && path(left) === path(right);
+  } catch {
+    return false;
+  }
+}
+
+// Which providers .env sets up, so the Settings page lists only those models. `customKeyBaseUrl`
+// is the custom URL that has a key in .env ('' when none); it is an address, not a secret.
 export function serverProviders() {
   const env = process.env;
   return {
     spark: Boolean(env.LLM_BASE_URL),
     openai: Boolean(env.OPENAI_API_KEY),
     anthropic: Boolean(env.ANTHROPIC_API_KEY),
+    customKeyBaseUrl: env.CUSTOM_LLM_BASE_URL && env.CUSTOM_LLM_API_KEY ? env.CUSTOM_LLM_BASE_URL : '',
   };
 }
 
@@ -116,8 +132,8 @@ async function checkCustomBaseUrl(raw) {
 
 const REQUIRED = {
   spark: { baseURL: 'LLM_BASE_URL in .env', model: 'a Spark model' },
-  openai: { apiKey: 'an OpenAI API key', model: 'an OpenAI model' },
-  anthropic: { apiKey: 'an Anthropic API key', model: 'an Anthropic model' },
+  openai: { apiKey: 'OPENAI_API_KEY in .env', model: 'an OpenAI model' },
+  anthropic: { apiKey: 'ANTHROPIC_API_KEY in .env', model: 'an Anthropic model' },
   custom: { baseURL: 'a custom model URL', model: 'a custom model name' },
 };
 
@@ -138,7 +154,7 @@ function requireConfigured(config) {
   const missing = missingFields(config);
   if (!missing) throw new LLMNotConfiguredError(`Unknown LLM provider "${config.provider}"`);
   if (missing.length > 0) {
-    throw new LLMNotConfiguredError(`Missing ${missing.join(', ')}. Add it on the Settings page or in .env.`);
+    throw new LLMNotConfiguredError(`Missing ${missing.join(', ')}. Pick a model on the Settings page and check the server's .env.`);
   }
 }
 

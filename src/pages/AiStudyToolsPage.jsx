@@ -16,7 +16,7 @@ import {
   QUESTION_COUNTS,
   QUIZ_FORMAT_DEFAULTS,
   SETTINGS_CHANGED_EVENT,
-  hasSavedApiKey,
+  hasPickedModel,
   loadSettings,
   saveSettingsFields,
 } from '../lib/settings.js';
@@ -63,8 +63,8 @@ function studyDefaults() {
 // AC-6.2: at least 10 non-whitespace characters.
 const MIN_NOTE_CHARACTERS = 10;
 
-// AC-11.8: shown instead when no API key is saved in Settings.
-const ADD_KEY_COPY = 'Add your API key in Settings to enable AI generation.';
+// AC-11.8: shown instead when no model is picked in Settings.
+const ADD_KEY_COPY = 'Choose a model in Settings to enable AI generation.';
 
 // AC-12.4: what went wrong, in words a student can act on. The notes stay in the box.
 function errorMessage(error, kind) {
@@ -308,7 +308,7 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
         <div className="status-banner is-warning" role="alert">
           <span className="status-banner-label">RESULTS · NOT CONNECTED</span>
           {' — '}
-          {hasSavedApiKey() ? (
+          {hasPickedModel() ? (
             result.message
           ) : (
             <a className="status-banner-link" href="#/settings">
