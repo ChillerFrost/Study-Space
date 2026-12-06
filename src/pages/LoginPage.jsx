@@ -201,7 +201,7 @@ export default function LoginPage({ onContinue }) {
   return (
     <div className="login-screen">
       <section className="panel login-card" aria-labelledby="login-title">
-        <div className="sidebar-name">Studyspace</div>
+        <div className="login-brand">Studyspace</div>
         <h1 className="login-title" id="login-title">
           {choice !== 'online'
             ? 'How do you want to study?'

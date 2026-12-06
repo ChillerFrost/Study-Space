@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchConnectionStatus } from '../services/api.js';
 import { useSession } from '../lib/session.js';
 import { SETTINGS_CHANGED_EVENT } from '../lib/settings.js';
+import logo from '../assets/studyspace-wordmark.png';
+import StarField from './StarField.jsx';
 
 function connectionCaption(status) {
   if (!status) return 'Checking connections...';
@@ -15,7 +17,8 @@ export const SECTIONS = [
   { id: 'notes', label: 'Notes', hash: '#/notes' },
   { id: 'ai-tools', label: 'AI Study Tools', hash: '#/ai-tools' },
   { id: 'canvas', label: 'Canvas', hash: '#/canvas' },
-  { id: 'settings', label: 'Settings', hash: '#/settings' },
+  // Settings lives in the sidebar footer (Figma, AC-11.1), not the main list.
+  { id: 'settings', label: 'Settings', hash: '#/settings', footer: true },
 ];
 
 // AC-1.2 class names, kept alongside .is-active so QA can find them.
@@ -29,8 +32,79 @@ function saveCaption(session) {
     : 'Notes save on this computer.';
 }
 
+const SETTINGS = SECTIONS.find((section) => section.id === 'settings');
+
+// Nav buttons "float in space": the cursor nudges them the way it is moving, a spring pulls
+// them back, and the nudge is capped so they never leave the sidebar.
+// Physics for the floating nav buttons. Each button has its own springy "push" that runs on top of
+// its CSS bob (`translate`), so the bob never stops and neighbours keep moving on their own.
+const PUSH_LIMIT = { x: 12, y: 8 }; // furthest a button can be pushed, in px
+const IMPULSE = 7; // how much cursor movement (px) turns into speed (px/s)
+const MAX_SPEED = 240; // caps one fast swipe, in px/s
+const STIFFNESS = 110; // pull back to the resting spot
+const FRICTION = 11; // low enough to wobble a little before settling
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+const clampSpeed = (value) => Math.max(-MAX_SPEED, Math.min(MAX_SPEED, value));
+
+// Soft limit: the push eases toward the limit instead of hitting a wall, so fast swipes stay smooth.
+const soften = (value, limit) => limit * Math.tanh(value / limit);
+
+function FloatingNavItem({ className, children, ...props }) {
+  const ref = useRef(null);
+  const motion = useRef({ x: 0, y: 0, vx: 0, vy: 0, frame: 0, last: 0 });
+
+  useEffect(() => {
+    const m = motion.current;
+    return () => {
+      cancelAnimationFrame(m.frame);
+      m.frame = 0;
+    };
+  }, []);
+
+  const step = (now) => {
+    const m = motion.current;
+    // Time-based, so it moves the same on 60 Hz and 120 Hz screens; long gaps don't jump.
+    const dt = Math.min(0.032, (now - (m.last || now)) / 1000 || 1 / 60);
+    m.last = now;
+    m.vx += (-STIFFNESS * m.x - FRICTION * m.vx) * dt;
+    m.vy += (-STIFFNESS * m.y - FRICTION * m.vy) * dt;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+
+    const resting = Math.hypot(m.x, m.y) < 0.02 && Math.hypot(m.vx, m.vy) < 0.5;
+    if (resting) {
+      Object.assign(m, { x: 0, y: 0, vx: 0, vy: 0, frame: 0, last: 0 });
+      if (ref.current) ref.current.style.transform = '';
+      return;
+    }
+    const dx = soften(m.x, PUSH_LIMIT.x);
+    const dy = soften(m.y, PUSH_LIMIT.y);
+    if (ref.current) ref.current.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
+    m.frame = requestAnimationFrame(step);
+  };
+
+  const onPointerMove = (event) => {
+    if (event.pointerType !== 'mouse' || prefersReducedMotion()) return;
+    const m = motion.current;
+    m.vx = clampSpeed(m.vx + event.movementX * IMPULSE);
+    m.vy = clampSpeed(m.vy + event.movementY * IMPULSE);
+    if (!m.frame) m.frame = requestAnimationFrame(step);
+  };
+
+  return (
+    <a ref={ref} className={className} onPointerMove={onPointerMove} {...props}>
+      {children}
+    </a>
+  );
+}
+
 export default function Sidebar({ activeId }) {
   const { session } = useSession();
+  const settingsActive = activeId === 'settings';
   const [status, setStatus] = useState(null);
   const [settingsVersion, setSettingsVersion] = useState(0);
 
@@ -53,38 +127,50 @@ export default function Sidebar({ activeId }) {
 
   return (
     <aside className="sidebar">
+      <StarField variant="sidebar" />
       <div className="sidebar-brand">
-        <div className="sidebar-name">Studyspace</div>
-        <div className="sidebar-tagline">Your study workspace</div>
+        <img className="sidebar-logo" src={logo} alt="Studyspace" width="1147" height="209" />
+        <div className="sidebar-tagline">Your space to study</div>
       </div>
 
       <nav className="sidebar-nav" aria-label="Workspace">
         <div className="label sidebar-nav-label">WORKSPACE</div>
-        {SECTIONS.map((section) => {
+        {SECTIONS.filter((section) => !section.footer).map((section) => {
           const isActive = section.id === activeId;
           return (
-            <a
+            <FloatingNavItem
               key={section.id}
               href={section.hash}
               className={isActive ? ACTIVE_CLASSES : 'nav-item'}
               aria-current={isActive ? 'page' : undefined}
             >
               <span className="nav-item-label">{section.label}</span>
-              <span className="nav-item-route">{section.hash}</span>
-            </a>
+            </FloatingNavItem>
           );
         })}
       </nav>
 
-      {/* The Figma Notes frame shows only the divider here; AI and Canvas show text. */}
       <div className="sidebar-footer">
-        {activeId !== 'notes' && (
-          <>
+        <a
+          href={SETTINGS.hash}
+          className={settingsActive ? ACTIVE_CLASSES : 'nav-item'}
+          aria-current={settingsActive ? 'page' : undefined}
+        >
+          <span className="nav-item-label">{SETTINGS.label}</span>
+        </a>
+        {settingsActive && (
+          <div className="sidebar-footer-text">
+            <div className="caption">StudySpace · Local workspace</div>
+            <div className="caption">Settings apply to this browser.</div>
+          </div>
+        )}
+        {activeId !== 'notes' && !settingsActive && (
+          <div className="sidebar-footer-text">
             <div className="caption">{saveCaption(session)}</div>
             <div className="caption" role="status">
               {connectionCaption(status)}
             </div>
-          </>
+          </div>
         )}
       </div>
     </aside>

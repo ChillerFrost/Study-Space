@@ -1,13 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import AstronautQuotes from '../components/AstronautQuotes.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import QuizReady from '../components/study/QuizReady.jsx';
 import QuizSession from '../components/study/QuizSession.jsx';
 import SummaryView from '../components/study/SummaryView.jsx';
 import {
+  GENERATION_TIMEOUT_MS,
   GenerationNotConnectedError,
+  GenerationTimeoutError,
+  InvalidResponseError,
   generateQuiz,
   generateSummary,
 } from '../services/studyGenerator.js';
+import {
+  QUIZ_FORMAT_DEFAULTS,
+  SETTINGS_CHANGED_EVENT,
+  hasSavedApiKey,
+  loadSettings,
+} from '../lib/settings.js';
 
 const STUDY_FORMATS = [
   { id: 'multiple-choice', label: 'Multiple Choice' },
@@ -15,50 +25,127 @@ const STUDY_FORMATS = [
   { id: 'flashcards', label: 'Flashcards' },
 ];
 
-// How many items the quiz request asks for per format (Figma: 4 MC + 2 T/F, a six-card deck).
-const FORMAT_COUNTS = { 'multiple-choice': 4, 'true-false': 2, flashcards: 6 };
-const DEFAULT_FORMATS = ['multiple-choice', 'true-false'];
+// Flashcards are always a six-card deck (Figma). Question counts come from
+// Settings › Study defaults › Questions per quiz (default 6 = 4 MC + 2 T/F).
+const FLASHCARD_COUNT = 6;
+
+function formatCounts(formats, questionsPerQuiz) {
+  const mc = formats.includes('multiple-choice');
+  const tf = formats.includes('true-false');
+  const counts = {};
+  if (mc && tf) {
+    counts['multiple-choice'] = Math.round((questionsPerQuiz * 2) / 3);
+    counts['true-false'] = questionsPerQuiz - counts['multiple-choice'];
+  } else if (mc) counts['multiple-choice'] = questionsPerQuiz;
+  else if (tf) counts['true-false'] = questionsPerQuiz;
+  if (formats.includes('flashcards')) counts.flashcards = FLASHCARD_COUNT;
+  return counts;
+}
+
+function studyDefaults() {
+  const settings = loadSettings();
+  return {
+    formats: QUIZ_FORMAT_DEFAULTS[settings.defaultQuizFormat],
+    questionsPerQuiz: settings.questionsPerQuiz,
+  };
+}
 
 // AC-6.2: at least 10 non-whitespace characters.
 const MIN_NOTE_CHARACTERS = 10;
 
-// AC-6.3 banner copy.
-const NOT_CONNECTED_COPY = {
-  quiz: 'AI quiz generation pipeline is scheduled for Phase 3 integration.',
-  summary: 'AI summary generation pipeline is scheduled for Phase 3 integration.',
-};
+// AC-11.8: shown instead when no API key is saved in Settings.
+const ADD_KEY_COPY = 'Add your API key in Settings to enable AI generation.';
+
+// AC-12.4: what went wrong, in words a student can act on. The notes stay in the box.
+function errorMessage(error, kind) {
+  const what = kind === 'summary' ? 'summary' : 'quiz';
+  if (error instanceof GenerationTimeoutError) {
+    return `The AI didn't respond within ${GENERATION_TIMEOUT_MS / 1000} seconds. Your notes are still here. Try again, or shorten them.`;
+  }
+  if (error instanceof InvalidResponseError) {
+    return `The AI's answer couldn't be turned into a ${what}. Please try again.`;
+  }
+  if (error?.status === 429 || error?.status === 400) return error.message;
+  if (error?.status === 502) {
+    return 'The AI provider returned an error. Check your API key and model in Settings, then try again.';
+  }
+  return 'Generation failed. Please try again.';
+}
+
+function notConnectedMessage(error) {
+  // 503 from the server names what's missing; otherwise the server itself didn't answer.
+  if (error?.status === 503 && error.message) return error.message;
+  return 'The Study-Space server is not running. Start it, then try again.';
+}
+
+// AC-12.2: live status while the AI works.
+const PROGRESS_STEPS = [
+  { after: 0, text: 'Sending your notes' },
+  { after: 3, text: 'Reading your notes' },
+  { after: 8, text: { quiz: 'Writing your questions', summary: 'Writing your summary' } },
+  { after: 30, text: 'Still working, longer notes take more time' },
+];
+
+function progressText(kind, seconds) {
+  const step = PROGRESS_STEPS.filter((item) => seconds >= item.after).at(-1);
+  const text = typeof step.text === 'string' ? step.text : step.text[kind];
+  return `${text}...`;
+}
+
+function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
 
 const BREADCRUMBS = {
   setup: 'Study setup',
   'quiz-ready': 'Generated quiz',
-  'quiz-session': 'Generated quiz',
   summary: 'Generated summary',
 };
 
 const IDLE = { status: 'idle' };
 
-function formatPlanCaption(formats) {
-  const questionParts = [];
-  let questions = 0;
-  if (formats.includes('multiple-choice')) {
-    questions += FORMAT_COUNTS['multiple-choice'];
-    questionParts.push(`${FORMAT_COUNTS['multiple-choice']} multiple choice`);
-  }
-  if (formats.includes('true-false')) {
-    questions += FORMAT_COUNTS['true-false'];
-    questionParts.push(`${FORMAT_COUNTS['true-false']} true/false`);
-  }
+function formatPlanCaption(counts) {
+  const mc = counts['multiple-choice'];
+  const tf = counts['true-false'];
+  const questionParts = [mc && `${mc} multiple choice`, tf && `${tf} true/false`].filter(Boolean);
   const parts = [];
-  if (questions > 0) parts.push(`${questions} questions`, questionParts.join(' + '));
-  if (formats.includes('flashcards')) parts.push(`${FORMAT_COUNTS.flashcards} flashcards`);
+  if (questionParts.length > 0) parts.push(`${(mc ?? 0) + (tf ?? 0)} questions`, questionParts.join(' + '));
+  if (counts.flashcards) parts.push(`${counts.flashcards} flashcards`);
   return parts.length > 0 ? parts.join(' · ') : 'Select at least one format.';
 }
 
 export default function AiStudyToolsPage({ onBreadcrumbChange }) {
   const [notes, setNotes] = useState('');
-  const [formats, setFormats] = useState(DEFAULT_FORMATS);
+  const [formats, setFormats] = useState(() => studyDefaults().formats);
+  const [questionsPerQuiz, setQuestionsPerQuiz] = useState(() => studyDefaults().questionsPerQuiz);
   const [result, setResult] = useState(IDLE);
   const [view, setView] = useState('setup');
+  const [sessionCrumb, setSessionCrumb] = useState('Generated quiz');
+  const [elapsed, setElapsed] = useState(0);
+  const requestRef = useRef(null);
+  const counts = formatCounts(formats, questionsPerQuiz);
+
+  const cancelRequest = () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+  };
+
+  // New or cleared settings: apply the study defaults and drop any old result (AC-11.9).
+  useEffect(() => {
+    const onSettingsChanged = () => {
+      cancelRequest();
+      const defaults = studyDefaults();
+      setFormats(defaults.formats);
+      setQuestionsPerQuiz(defaults.questionsPerQuiz);
+      setResult(IDLE);
+      setView('setup');
+    };
+    window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
+    return () => {
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
+      cancelRequest();
+    };
+  }, []);
 
   const noteCharacters = notes.replace(/\s/g, '').length;
   const hasNotes = noteCharacters >= MIN_NOTE_CHARACTERS;
@@ -68,9 +155,19 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
   const canSummarize = hasNotes && !isLoading;
   const canQuiz = hasNotes && hasFormats && !isLoading;
 
+  // Figma: each screen names itself in the breadcrumb (Study setup, Multiple choice, ...).
   useEffect(() => {
-    onBreadcrumbChange?.(BREADCRUMBS[view]);
-  }, [view, onBreadcrumbChange]);
+    onBreadcrumbChange?.(view === 'quiz-session' ? sessionCrumb : BREADCRUMBS[view]);
+  }, [view, sessionCrumb, onBreadcrumbChange]);
+
+  // AC-12.2: count the seconds while generating.
+  useEffect(() => {
+    if (!isLoading) return undefined;
+    setElapsed(0);
+    const started = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [isLoading]);
 
   const showView = (next) => {
     setView(next);
@@ -78,36 +175,45 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
   };
 
   // AC-6.4: any change to the inputs drops the previous result and its banner.
-  const resetResult = () => setResult(IDLE);
+  // A request already running keeps going; its result is for the notes it was sent.
+  const resetResult = () => setResult((current) => (current.status === 'loading' ? current : IDLE));
 
   const toggleFormat = (id) => {
     setFormats((current) =>
       current.includes(id) ? current.filter((format) => format !== id) : [...current, id],
     );
     // Formats only affect quizzes, so a summary result or banner stays put.
-    setResult((current) => (current.kind === 'quiz' ? IDLE : current));
+    setResult((current) =>
+      current.kind === 'quiz' && current.status !== 'loading' ? IDLE : current,
+    );
   };
 
+  // AC-12.2: one request at a time; both Generate buttons are disabled while it runs.
   const run = async (kind) => {
+    if (requestRef.current) return;
     if (kind === 'summary' ? !canSummarize : !canQuiz) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
     setResult({ status: 'loading', kind });
+    showView('setup');
     try {
-      if (kind === 'summary') {
-        const data = await generateSummary({ notes });
-        setResult({ status: 'success', kind, data });
-        showView('summary');
-      } else {
-        const counts = Object.fromEntries(formats.map((format) => [format, FORMAT_COUNTS[format]]));
-        const data = await generateQuiz({ notes, formats, counts });
-        setResult({ status: 'success', kind, data });
-        showView('quiz-ready');
-      }
+      const data =
+        kind === 'summary'
+          ? await generateSummary({ notes, signal: controller.signal })
+          : await generateQuiz({ notes, formats, counts, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setResult({ status: 'success', kind, data });
+      showView(kind === 'summary' ? 'summary' : 'quiz-ready');
     } catch (error) {
-      setResult({
-        status: error instanceof GenerationNotConnectedError ? 'not-connected' : 'error',
-        kind,
-      });
+      if (controller.signal.aborted) return; // Settings changed or the page closed.
+      if (error instanceof GenerationNotConnectedError) {
+        setResult({ status: 'not-connected', kind, message: notConnectedMessage(error) });
+      } else {
+        setResult({ status: 'error', kind, message: errorMessage(error, kind) });
+      }
       showView('setup');
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
     }
   };
 
@@ -134,29 +240,54 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
   }
 
   if (view === 'quiz-session' && result.status === 'success') {
-    return <QuizSession quiz={result.data} onBack={backToTools} />;
+    return <QuizSession quiz={result.data} onBack={backToTools} onStageChange={setSessionCrumb} />;
   }
 
   const notesHint = `Add at least ${MIN_NOTE_CHARACTERS} characters of notes`;
 
   let summaryHint = 'From your notes';
-  if (isLoading) summaryHint = 'Working...';
+  if (isLoading) summaryHint = result.kind === 'quiz' ? 'Wait for the quiz to finish' : '';
   else if (!hasNotes) summaryHint = notesHint;
 
   let quizHint = 'From your notes';
-  if (isLoading) quizHint = 'Working...';
+  if (isLoading) quizHint = result.kind === 'summary' ? 'Wait for the summary to finish' : '';
   else if (!hasNotes && !hasFormats) quizHint = 'Add notes and select a format';
   else if (!hasNotes) quizHint = notesHint;
   else if (!hasFormats) quizHint = 'Select a study format';
+
+  // AC-12.2: spinner and live status next to the button that was pressed.
+  const progress = (kind) =>
+    isLoading && result.kind === kind ? (
+      <span className="caption generate-progress" role="status">
+        {progressText(kind, elapsed)}
+        <span className="generate-progress-time"> {elapsed}s</span>
+      </span>
+    ) : null;
+
+  const generateLabel = (kind, label) =>
+    isLoading && result.kind === kind ? (
+      <>
+        <Spinner />
+        Generating...
+      </>
+    ) : (
+      label
+    );
 
   const resultBanner = (kind) => {
     if (result.kind !== kind) return null;
     if (result.status === 'not-connected') {
       return (
-        <div className="status-banner is-warning" role="status">
+        <div className="status-banner is-warning" role="alert">
           <span className="status-banner-label">RESULTS · NOT CONNECTED</span>
           {' — '}
-          {NOT_CONNECTED_COPY[kind]}
+          {hasSavedApiKey() ? (
+            result.message
+          ) : (
+            <a className="status-banner-link" href="#/settings">
+              {ADD_KEY_COPY}
+            </a>
+          )}
         </div>
       );
     }
@@ -165,7 +296,7 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
         <div className="status-banner is-error" role="alert">
           <span className="status-banner-label">RESULTS · ERROR</span>
           {' — '}
-          Generation failed. Please try again.
+          {result.message}
         </div>
       );
     }
@@ -217,11 +348,12 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
                 type="button"
                 className="button button-primary"
                 disabled={!canSummarize}
+                aria-busy={isLoading && result.kind === 'summary'}
                 onClick={() => run('summary')}
               >
-                Generate Summary
+                {generateLabel('summary', 'Generate Summary')}
               </button>
-              <span className="caption">{summaryHint}</span>
+              {progress('summary') ?? (summaryHint && <span className="caption">{summaryHint}</span>)}
             </div>
           </section>
           {resultBanner('summary')}
@@ -252,29 +384,23 @@ export default function AiStudyToolsPage({ onBreadcrumbChange }) {
                 })}
               </div>
             </fieldset>
-            <p className="caption ai-format-plan">{formatPlanCaption(formats)}</p>
+            <p className="caption ai-format-plan">{formatPlanCaption(counts)}</p>
             <div className="button-row">
               <button
                 type="button"
                 className="button button-primary"
                 disabled={!canQuiz}
+                aria-busy={isLoading && result.kind === 'quiz'}
                 onClick={() => run('quiz')}
               >
-                Generate Quiz
+                {generateLabel('quiz', 'Generate Quiz')}
               </button>
-              {!canQuiz && <span className="caption">{quizHint}</span>}
+              {progress('quiz') ?? (!canQuiz && quizHint && <span className="caption">{quizHint}</span>)}
             </div>
           </section>
           {resultBanner('quiz')}
 
-          <section className="ai-promo">
-            <div className="label ai-promo-label">ONE SET OF NOTES. MORE WAYS TO LEARN.</div>
-            <h2 className="ai-promo-title">Understand it. Then put it to the test.</h2>
-            <p className="ai-promo-copy">
-              Review a summary, practice questions, or study a six-card deck. Every result is built
-              from the notes on the left.
-            </p>
-          </section>
+          <AstronautQuotes />
         </div>
       </div>
     </>

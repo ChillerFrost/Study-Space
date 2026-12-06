@@ -13,6 +13,10 @@ import {
 import { useSession } from '../lib/session.js';
 import { AuthError } from '../services/api.js';
 import { SAVE_NOTE_EVENT } from '../components/study/SummaryView.jsx';
+import { SETTINGS_CHANGED_EVENT, loadSettings } from '../lib/settings.js';
+
+// Settings › Autosave notes: save this long after the last edit.
+const AUTOSAVE_DELAY_MS = 1000;
 
 const UNSAVED_SWITCH_WARNING =
   'You have unsaved changes. Switching where notes are saved will discard them. Continue?';
@@ -98,6 +102,14 @@ export default function NotesPage() {
   const [notes, setNotes] = useState([]);
   const [savedNotes, setSavedNotes] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
+  const [autosave, setAutosave] = useState(() => loadSettings().autosaveNotes);
+  const saveSelectedRef = useRef(null);
+
+  useEffect(() => {
+    const onSettingsChanged = () => setAutosave(loadSettings().autosaveNotes);
+    window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
+  }, []);
   const [loadState, setLoadState] = useState({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
   const [query, setQuery] = useState('');
@@ -113,6 +125,7 @@ export default function NotesPage() {
   const exportRef = useRef(null);
   const focusTitleOnCreate = useRef(false);
   const addNoteRef = useRef(null);
+  const deleteDialogRef = useRef(null);
   const savedRef = useRef(savedNotes);
   const saveQueue = useRef(Promise.resolve());
   const targetKeyRef = useRef(null);
@@ -317,6 +330,17 @@ export default function NotesPage() {
     return () => window.removeEventListener(SAVE_NOTE_EVENT, onSaveNote);
   }, []);
 
+  // BUG-04: delete the selected note from the current save location, after a confirmation.
+  const deleteSelected = () => {
+    if (!isReady || !selected) return;
+    const index = notes.findIndex((note) => note.id === selected.id);
+    const next = notes.filter((note) => note.id !== selected.id);
+    setNotes(next);
+    persist(next, null);
+    deleteDialogRef.current?.close();
+    selectNote((next[index] ?? next[index - 1])?.id ?? null);
+  };
+
   const updateSelected = (changes) => {
     setNotes((current) =>
       current.map((note) => (note.id === selectedId ? { ...note, ...changes } : note)),
@@ -330,6 +354,16 @@ export default function NotesPage() {
     setNotes(next);
     persist(next, stamped.id);
   };
+
+  saveSelectedRef.current = saveSelected;
+
+  // Autosave: a pause in typing saves the selected note.
+  const autosavePending = autosave && !saveDisabled;
+  useEffect(() => {
+    if (!autosavePending) return undefined;
+    const timer = setTimeout(() => saveSelectedRef.current(), AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [autosavePending, selected?.title, selected?.content]);
 
   const runExport = async (exportNote) => {
     setExportMenuOpen(false);
@@ -415,7 +449,6 @@ export default function NotesPage() {
       <PageHeader
         title="Notes"
         description="A dedicated space to collect and organize your course notes."
-        tag="US-06 / AC-04"
       />
 
       <div
@@ -559,6 +592,14 @@ export default function NotesPage() {
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              className="button button-pill notes-delete-button"
+              disabled={!isReady || !selected}
+              onClick={() => deleteDialogRef.current?.showModal()}
+            >
+              Delete
+            </button>
           </div>
 
           <textarea
@@ -581,6 +622,31 @@ export default function NotesPage() {
           </p>
         </section>
       </div>
+
+      <dialog
+        ref={deleteDialogRef}
+        className="settings-dialog"
+        aria-labelledby="notes-delete-title"
+        onClick={(event) => {
+          if (event.target === deleteDialogRef.current) deleteDialogRef.current.close();
+        }}
+      >
+        <h2 className="settings-card-title" id="notes-delete-title">
+          Delete this note?
+        </h2>
+        <p className="settings-copy">
+          &ldquo;{selected?.title.trim() || 'Untitled note'}&rdquo; will be removed from{' '}
+          {describeTarget(target)}. This can&rsquo;t be undone.
+        </p>
+        <div className="settings-dialog-actions">
+          <button type="button" className="settings-button" onClick={() => deleteDialogRef.current?.close()}>
+            Cancel
+          </button>
+          <button type="button" className="settings-button is-danger-filled" onClick={deleteSelected}>
+            Delete note
+          </button>
+        </div>
+      </dialog>
     </>
   );
 }

@@ -224,7 +224,6 @@ export default function CanvasPage() {
       <PageHeader
         title="Canvas"
         description="Upcoming assignments from your Canvas courses."
-        tag="US-08 / AC-06"
       />
 
       <div className="canvas-layout">
