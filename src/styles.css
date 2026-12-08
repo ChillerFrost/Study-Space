@@ -976,14 +976,26 @@ button:disabled {
   flex-direction: column;
   gap: 24px;
   min-width: 0;
+  container-type: inline-size;
 }
 
 /* Quiz setup with the Study defaults box beside it. */
 .ai-quiz-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   align-items: stretch;
   gap: 24px;
+}
+
+/* Not enough room for the quiz formats and Study defaults side by side: stack them. */
+@container (max-width: 860px) {
+  .ai-quiz-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-quiz-panel {
+    min-height: 0;
+  }
 }
 
 .ai-defaults-panel .settings-label {
@@ -1013,16 +1025,21 @@ button:disabled {
 }
 
 .ai-format-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 184px));
-  gap: 16px;
+  /* Wraps onto more rows instead of squeezing the labels. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 20px;
 }
 
 .ai-format {
+  flex: 1 1 148px;
+  max-width: 184px;
   display: flex;
   align-items: center;
-  height: 48px;
+  min-height: 48px;
+  line-height: 20px;
+  white-space: nowrap;
   padding: 0 15px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2267,6 +2284,21 @@ a.todo-item:hover {
 
 .gpa-note {
   margin-top: 16px;
+}
+
+/* Short windows (small laptops, high display scaling): filling the window would leave the lists
+   only a row or two, so the panels size to their content and the lists scroll at a fixed height. */
+@media (max-height: 820px) {
+  .todo-panel,
+  .progress-panel {
+    height: auto;
+  }
+
+  .todo-list,
+  .gpa-courses {
+    flex: none;
+    max-height: 440px;
+  }
 }
 
 /* Narrower screens: stack panels; the 1360px desktop layout above is unchanged. */
